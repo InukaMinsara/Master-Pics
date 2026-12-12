@@ -17,7 +17,7 @@ def test_replaces_prompt_placeholders_recursively():
 def test_placeholder_replacement_supports_embedded_marker():
     workflow = {"node": {"inputs": {"text": "Prompt: __PROMPT__"}}}
     hits = replace_placeholders(workflow, "quiet forest", "")
-    assert hits == 1
+    assert hits == (1, 0)
     assert workflow["node"]["inputs"]["text"] == "Prompt: quiet forest"
 
 
