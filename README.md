@@ -1,15 +1,24 @@
-# Local AI Image Studio
+# Master-Pics
 
-A premium, offline-first Windows desktop creative studio for local image generation, image upload and analysis, project management, and modular editing tools.
+A local-first Windows desktop **conversational AI image editor**. The primary experience is chatting with a local AI to iteratively edit images, with image-to-image as a first-class workflow and text-to-image as an additional creation mode.
 
-**Current release stage: foundation / developer preview.** The repository contains a Tauri 2 + React desktop shell and a local Python service. It is not yet a complete production installer: the Python backend still runs through the development launcher, ComfyUI is installed separately, and model-dependent modules are being added incrementally.
+**Current release stage: foundation / developer preview.** The repository contains a Tauri 2 + React desktop shell and a local Python service. It is not yet a complete production installer or a working Gemini-style image editor. The chat editor, image-to-image pipelines, local language-model adapter, and revision history are still being implemented.
+
+## Product priorities
+
+1. **Chat-based image editing:** attach an image, describe an edit in natural language, receive the result in the conversation, and continue refining the latest result in follow-up messages.
+2. **Image-to-image:** use a source image, optional separate reference image, prompt, and transformation-strength control to create a new version without overwriting the source.
+3. **Text-to-image:** create images from prompts through a local image model.
+4. **Editing tools:** inpainting, outpainting, background removal/replacement, variations, upscaling, and restoration.
+5. **Project library:** conversations, images, immutable revisions, compare/restore, gallery, and local storage management.
+
+See [Product requirements](docs/PRODUCT_REQUIREMENTS.md), [Architecture](docs/ARCHITECTURE.md), and [Roadmap](docs/ROADMAP.md).
 
 ## Implemented in the foundation
 
 - Premium dark desktop workspace and navigation
 - Local backend health and machine diagnostics
 - NVIDIA driver / VRAM detection through nvidia-smi
-- CPU-safe profile reporting when no NVIDIA GPU is detected
 - ComfyUI local health check, API-format workflow submission, job polling and generated-image preview
 - Prompt and negative-prompt placeholder replacement
 - SQLite local project creation
@@ -22,16 +31,20 @@ A premium, offline-first Windows desktop creative studio for local image generat
 
 ## Not yet implemented
 
-The AI chat, local vision assistant, non-destructive photo editor, background removal, upscaler, visual workflow builder, generation gallery/history, and packaged Python sidecar are roadmap items. The interface labels unfinished modules honestly; it does not pretend they are already functional.
+The conversational image editor, multi-turn image editing, image-to-image UI and pipelines, local LLM / vision adapters, immutable image revision history, inpainting, outpainting, background tools, upscaling, and packaged Python sidecar are not yet implemented. Existing placeholder pages are not working AI features and do not simulate successful edits.
 
-## Architecture
+## Planned local architecture
 
 - Tauri 2 desktop host
 - React + TypeScript + Vite
 - FastAPI local orchestration service
-- ComfyUI local image engine
-- SQLite project and upload metadata
-- Local filesystem storage
+- Local language model for conversational edit understanding
+- Optional local vision model for image understanding
+- ComfyUI local image execution engine
+- SQLite conversations, messages, projects, and image-revision metadata
+- Local filesystem for original images, masks, and edited outputs
+
+No cloud AI provider or image-upload service is part of the product design. Prompts, images, and chat history must remain on-device. Model weights are not stored in Git and are never downloaded automatically; the user must approve model installation.
 
 ## Windows development setup
 
@@ -44,12 +57,12 @@ Run in PowerShell from the repository directory:
 
 The first run installs development dependencies. No AI model weights are downloaded by these scripts.
 
-## Image generation
+## Current image generation foundation
 
-Install and start ComfyUI separately at 127.0.0.1:8188. Create a workflow using a compatible locally installed checkpoint and export it in API format. Add the placeholder __PROMPT__ to the positive text input and __NEGATIVE_PROMPT__ to the negative text input. Import that JSON in the app's Generate section.
+The current Generate page can submit an imported ComfyUI API-format workflow. Install and start ComfyUI separately at 127.0.0.1:8188, create a workflow with a compatible locally installed checkpoint, and include __PROMPT__ in its positive text input and __NEGATIVE_PROMPT__ in its negative text input. This is a developer foundation, not the planned user-facing chat or image-to-image workflow.
 
 ## Local storage and privacy
 
 The development launcher selects D:\\LocalAIImageStudio when D: exists; otherwise it uses the current user's LocalAppData folder. LOCAL_AI_STUDIO_HOME overrides the path.
 
-No cloud AI provider or image-upload service is included. Model weights are not in Git and are never downloaded automatically. See docs/PRIVACY.md and docs/ROADMAP.md.
+No AI cloud fallback, hidden image uploads, or telemetry is allowed. No cleanup or model download runs automatically. See docs/PRIVACY.md.
