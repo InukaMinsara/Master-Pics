@@ -1,6 +1,12 @@
-from backend.app.main import flatten_output_images, replace_placeholders, validate_prompt_id
-from fastapi import HTTPException
+from io import BytesIO
+
 import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from PIL import Image
+
+import backend.app.main as main
+from backend.app.main import flatten_output_images, replace_placeholders, validate_prompt_id
 
 
 def test_replaces_prompt_placeholders_recursively():
@@ -40,3 +46,58 @@ def test_validate_prompt_id_rejects_non_uuid():
 
 def test_validate_prompt_id_accepts_uuid():
     validate_prompt_id("123e4567-e89b-12d3-a456-426614174000")
+
+
+def configure_test_storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(main, "OUTPUT_DIR", tmp_path / "outputs")
+    monkeypatch.setattr(main, "PROJECT_DIR", tmp_path / "projects")
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "studio.sqlite3")
+
+
+def test_local_conversation_messages_persist(tmp_path, monkeypatch):
+    configure_test_storage(tmp_path, monkeypatch)
+    with TestClient(main.app) as client:
+        created = client.post("/api/conversations", json={"title": "New conversation"})
+        assert created.status_code == 200
+        conversation_id = created.json()["conversation"]["id"]
+
+        saved = client.post(
+            f"/api/conversations/{conversation_id}/messages",
+            json={"content": "Make the lighting warmer", "asset_id": None},
+        )
+        assert saved.status_code == 200
+        assert saved.json()["message"]["content"] == "Make the lighting warmer"
+        assert saved.json()["execution"]["state"] == "not_configured"
+
+        reopened = client.get(f"/api/conversations/{conversation_id}")
+        assert reopened.status_code == 200
+        assert reopened.json()["messages"][0]["content"] == "Make the lighting warmer"
+        assert reopened.json()["conversation"]["title"] == "Make the lighting warmer"
+
+
+def test_local_conversation_can_store_image_attachment(tmp_path, monkeypatch):
+    configure_test_storage(tmp_path, monkeypatch)
+    image_bytes = BytesIO()
+    Image.new("RGB", (24, 24), (80, 120, 160)).save(image_bytes, format="PNG")
+    image_bytes.seek(0)
+
+    with TestClient(main.app) as client:
+        uploaded = client.post(
+            "/api/assets/upload",
+            files={"file": ("reference.png", image_bytes, "image/png")},
+        )
+        assert uploaded.status_code == 200
+        asset_id = uploaded.json()["id"]
+
+        created = client.post("/api/conversations", json={"title": "New conversation"})
+        conversation_id = created.json()["conversation"]["id"]
+        saved = client.post(
+            f"/api/conversations/{conversation_id}/messages",
+            json={"content": "Please use this as the source image", "asset_id": asset_id},
+        )
+        assert saved.status_code == 200
+        message = saved.json()["message"]
+        assert message["asset_id"] == asset_id
+        assert message["asset_url"] == f"/api/assets/{asset_id}/file"
