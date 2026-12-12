@@ -1,7 +1,5 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
-
 :root{
-  font-family:"DM Sans","Segoe UI",Arial,sans-serif;
+  font-family:"Segoe UI",system-ui,-apple-system,Arial,sans-serif;
   color:#f0f0f5;
   background:#0d0e13;
   font-synthesis:none;
@@ -35,7 +33,7 @@ input,textarea{color:var(--text)}
 .brand-symbol{width:35px;height:35px;position:relative;border-radius:12px;display:grid;place-items:center;color:#eee7ff;background:linear-gradient(145deg,#8b6de8,#4e5bb6);box-shadow:0 7px 24px #7561c73b}
 .brand-symbol i{position:absolute;width:6px;height:6px;border-radius:50%;background:#fff;right:6px;top:6px;box-shadow:0 0 10px #fff}
 .brand-lockup>div:last-child{display:flex;flex-direction:column;gap:3px}
-.brand-lockup b{font-family:Manrope,sans-serif;font-size:13px;letter-spacing:.11em;font-weight:800}
+.brand-lockup b{font-family:"Segoe UI",system-ui,Arial,sans-serif;font-size:13px;letter-spacing:.11em;font-weight:800}
 .brand-lockup b span{color:#ad99f7;padding:0 2px}
 .brand-lockup small{font-size:8px;letter-spacing:.17em;color:#777e90}
 .new-project-cta{height:39px;width:100%;display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid #7866bb;background:linear-gradient(110deg,#7563bd,#565c9a);color:#fff;border-radius:9px;font-size:10px;font-weight:700;box-shadow:0 5px 17px #6857ad30;margin-bottom:20px}
