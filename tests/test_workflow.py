@@ -9,7 +9,7 @@ def test_replaces_prompt_placeholders_recursively():
         "8": {"class_type": "CLIPTextEncode", "inputs": {"text": "__NEGATIVE_PROMPT__"}},
     }
     hits = replace_placeholders(workflow, "cinematic landscape", "blurry, low quality")
-    assert hits == 2
+    assert hits == (1, 1)
     assert workflow["7"]["inputs"]["text"] == "cinematic landscape"
     assert workflow["8"]["inputs"]["text"] == "blurry, low quality"
 
