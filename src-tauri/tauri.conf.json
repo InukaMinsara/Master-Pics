@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Local AI Image Studio",
+  "version": "0.1.0",
+  "identifier": "com.inuka.localaiimagestudio",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "title": "Local AI Image Studio",
+      "width": 1440,
+      "height": 900,
+      "minWidth": 1050,
+      "minHeight": 680,
+      "center": true,
+      "resizable": true
+    }],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost blob: data: http://127.0.0.1:8765; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost http://127.0.0.1:8765 ws://127.0.0.1:8765 http://127.0.0.1:8188 ws://127.0.0.1:8188"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "windows": {
+      "nsis": {
+        "displayName": "Local AI Image Studio",
+        "shortcutName": "Local AI Image Studio",
+        "createDesktopShortcut": true,
+        "createStartMenuShortcut": true
+      }
+    }
+  }
+}
