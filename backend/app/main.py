@@ -352,7 +352,7 @@ async def upload_asset(file: UploadFile = File(...)) -> dict[str, Any]:
         image.verify()
         image = Image.open(BytesIO(data))
         width, height = image.size
-        if width < 1 or height < 1 or width * height > 100_000_000:
+        if width < 1 or height < 1 or width * height > 40_000_000:
             raise ValueError("Image dimensions exceed the supported safety limit.")
         detected_format = (image.format or "").upper()
         if detected_format not in {"PNG", "JPEG", "WEBP", "BMP"}:
@@ -401,11 +401,12 @@ def analyze_asset(asset_id: str) -> dict[str, Any]:
     try:
         from PIL import Image, ImageStat
         with Image.open(path) as source:
-            image = source.convert("RGB")
-            stats = ImageStat.Stat(image.resize((min(image.width, 512), min(image.height, 512))))
-            average = [round(value, 1) for value in stats.mean]
             width, height = source.size
             image_format, mode = source.format or "Unknown", source.mode
+            source.thumbnail((512, 512))
+            image = source.convert("RGB")
+            stats = ImageStat.Stat(image)
+            average = [round(value, 1) for value in stats.mean]
     except Exception as error:
         raise HTTPException(status_code=422, detail=f"Could not analyze image: {error}") from error
     return {
@@ -469,10 +470,12 @@ async def generation_status(prompt_id: str) -> dict[str, Any]:
             return {"prompt_id": prompt_id, "state": state, "images": []}
         status = record.get("status", {})
         completed = bool(status.get("completed")) if isinstance(status, dict) else False
+        status_text = str(status.get("status_str", "")) if isinstance(status, dict) else ""
+        state = "completed" if completed else "failed" if status_text.lower() == "error" else "running"
         images = flatten_output_images(record)
         return {
             "prompt_id": prompt_id,
-            "state": "completed" if completed else "running",
+            "state": state,
             "images": [
                 {"url": f"/api/generations/{prompt_id}/images/{index}"}
                 for index, _ in enumerate(images)
