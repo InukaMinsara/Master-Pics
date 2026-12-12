@@ -1,4 +1,4 @@
-import type { ComfyStatus, HardwareInfo, HealthInfo, ImageAnalysis, LocalAsset, LocalProject } from "./types";
+import type { ChatConversation, ChatConversationDetail, ChatMessage, ComfyStatus, HardwareInfo, HealthInfo, ImageAnalysis, LocalAsset, LocalProject } from "./types";
 const API = "http://127.0.0.1:8765";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -20,6 +20,17 @@ export const api = {
   storage: () => request<Record<string, unknown>>("/api/storage"),
   gallery: () => request<{ items: Array<Record<string, unknown>> }>("/api/gallery"),
   projects: () => request<{ projects: LocalProject[] }>("/api/projects"),
+  conversations: () => request<{ conversations: ChatConversation[] }>("/api/conversations"),
+  createConversation: () => request<ChatConversationDetail>("/api/conversations", {
+    method: "POST", body: JSON.stringify({ title: "New conversation" }),
+  }),
+  conversation: (id: string) => request<ChatConversationDetail>("/api/conversations/" + encodeURIComponent(id)),
+  sendMessage: (id: string, content: string, asset_id: string | null) =>
+    request<{ conversation: ChatConversation; message: ChatMessage; execution: { state: string; detail: string } }>(
+      "/api/conversations/" + encodeURIComponent(id) + "/messages",
+      { method: "POST", body: JSON.stringify({ content, asset_id }) },
+    ),
+  assetUrl: (id: string) => API + "/api/assets/" + encodeURIComponent(id) + "/file",
   createProject: (name: string) => request<LocalProject>("/api/projects", {
     method: "POST", body: JSON.stringify({ name, description: "" }),
   }),
