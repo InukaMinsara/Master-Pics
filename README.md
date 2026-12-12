@@ -10,11 +10,12 @@ A premium, offline-first Windows desktop creative studio for local image generat
 - Local backend health and machine diagnostics
 - NVIDIA driver / VRAM detection through nvidia-smi
 - CPU-safe profile reporting when no NVIDIA GPU is detected
-- ComfyUI local health check and API-format workflow submission
+- ComfyUI local health check, API-format workflow submission, job polling and generated-image preview
 - Prompt and negative-prompt placeholder replacement
 - SQLite local project creation
 - Local image upload with format and dimension validation
 - Basic image dimensions, color mode, average RGB and brightness analysis
+- Unit tests for workflow placeholder parsing, output metadata and generation ID validation
 - Local disk and workspace usage overview
 - Windows PowerShell development scripts
 - GitHub Actions frontend build and backend syntax validation
