@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import {
   Activity, Aperture, ArrowDownUp, ArrowRight, ArrowUpRight, Bookmark,
   Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
@@ -62,7 +63,7 @@ function formatBytes(value: unknown): string {
   return amount.toFixed(index > 1 ? 1 : 0) + " " + units[index];
 }
 
-function PageTitle({ eyebrow, title, detail, action }: { eyebrow: string; title: string; detail?: string; action?: React.ReactNode }) {
+function PageTitle({ eyebrow, title, detail, action }: { eyebrow: string; title: string; detail?: string; action?: ReactNode }) {
   return <div className="workspace-title"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1>{detail && <p>{detail}</p>}</div>{action && <div className="title-action">{action}</div>}</div>;
 }
 
@@ -108,6 +109,7 @@ export default function App() {
     { id: 3, title: "Detail shot", description: "Focus on the important detail", duration: "03s", color: "scene-amber" },
   ]);
   const [workflowImported, setWorkflowImported] = useState(false);
+  const [workflowJson, setWorkflowJson] = useState("");
   const [workflowName, setWorkflowName] = useState("");
   const [generationState, setGenerationState] = useState("idle");
   const [generationId, setGenerationId] = useState("");
@@ -280,9 +282,24 @@ export default function App() {
 
   async function createTextImage() {
     if (!prompt.trim()) { notify("Describe the image you want to create first."); return; }
+    if (createMode !== "Text to image") {
+      notify("This source-image workflow is not connected yet. Your source and reference files are safely stored locally.");
+      return;
+    }
     if (!comfy?.available) { notify("The local image engine is offline. Start ComfyUI to continue."); return; }
-    if (!workflowImported) { notify("Import a ComfyUI API workflow in Advanced setup first."); return; }
-    notify("The current workflow can run text-to-image only. Image-to-image and edit templates are being connected.");
+    if (!workflowImported || !workflowJson) { notify("Import a ComfyUI API workflow in Advanced setup first."); return; }
+    try {
+      setBusy(true);
+      const result = await api.generate(JSON.parse(workflowJson) as Record<string, unknown>, prompt, negativePrompt);
+      setGenerationId(result.prompt_id);
+      setGenerationState("queued");
+      setGenerationImages([]);
+      notify("Local generation queued: " + result.prompt_id.slice(0, 10));
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Could not queue local generation.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function openAsset(item: Record<string, unknown>) {
@@ -398,9 +415,11 @@ export default function App() {
         </div>}
         {createMode !== "Text to image" && <div className="strength-card"><div className="strength-head"><div><b>Transformation strength</b><small>Control how much the source image can change.</small></div><strong>{Math.round(strength * 100)}%</strong></div><input type="range" min="0" max="100" value={Math.round(strength * 100)} onChange={(e) => setStrength(Number(e.target.value)/100)}/><div className="range-labels"><span>Preserve source</span><span>More creative freedom</span></div></div>}
         <div className="create-footer"><span className="engine-status"><i className={comfy?.available ? "ready" : ""}/>{engineLabel}</span><button className="primary-action" disabled={!prompt.trim() || busy} onClick={() => void createTextImage()}><Sparkles size={16}/> {createMode === "Text to image" ? "Generate image" : "Apply edit"} <ArrowRight size={14}/></button></div>
+        {generationImages.length > 0 && <div className="generation-results"><div className="section-heading"><div><span className="tiny-label">LOCAL OUTPUT</span><b>Generated image</b></div><span className="pill good">COMPLETED</span></div><div className="generated-grid">{generationImages.map((url,index) => <img key={url + index} src={url} alt={"Generated result " + (index + 1)}/>)}</div></div>}
+        {generationId && generationState !== "completed" && <div className="generation-progress"><RefreshCw size={14} className="spin"/> Local generation {generationState} · Job {generationId.slice(0,10)}</div>}
         <div className="advanced-workflow"><div><b>Advanced workflow</b><small>{workflowName || "Optional ComfyUI API workflow JSON"}</small></div><input ref={workflowInputRef} hidden type="file" accept=".json,application/json" onChange={(e) => {
           const file = e.target.files?.[0]; if (!file) return;
-          void file.text().then((text) => { try { JSON.parse(text); setWorkflowImported(true); setWorkflowName(file.name); notify("Workflow file validated and selected."); } catch { notify("That file is not valid workflow JSON."); } });
+          void file.text().then((text) => { try { JSON.parse(text); setWorkflowJson(text); setWorkflowImported(true); setWorkflowName(file.name); notify("Workflow file validated and selected."); } catch { notify("That file is not valid workflow JSON."); } });
         }}/><button className="quiet-button" onClick={() => workflowInputRef.current?.click()}><Upload size={13}/> Import JSON</button></div>
       </section>
       <aside className="create-inspector">
