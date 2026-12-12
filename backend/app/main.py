@@ -16,7 +16,7 @@ import httpx
 import psutil
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 APP_NAME = "Local AI Image Studio"
@@ -413,6 +413,101 @@ def analyze_asset(asset_id: str) -> dict[str, Any]:
         "format": image_format, "mode": mode, "megapixels": round(width * height / 1_000_000, 2),
         "average_rgb": average, "brightness_estimate": round(sum(average) / 3, 1),
     }
+
+
+def validate_prompt_id(prompt_id: str) -> None:
+    try:
+        uuid.UUID(prompt_id)
+    except (ValueError, AttributeError) as error:
+        raise HTTPException(status_code=400, detail="Invalid generation ID.") from error
+
+
+async def fetch_generation_record(prompt_id: str) -> dict[str, Any] | None:
+    validate_prompt_id(prompt_id)
+    async with httpx.AsyncClient(timeout=8) as client:
+        response = await client.get(f"{COMFY_URL}/history/{prompt_id}")
+        response.raise_for_status()
+        payload = response.json()
+    return payload.get(prompt_id)
+
+
+def flatten_output_images(record: dict[str, Any]) -> list[dict[str, str]]:
+    images: list[dict[str, str]] = []
+    outputs = record.get("outputs", {})
+    if not isinstance(outputs, dict):
+        return images
+    for node_output in outputs.values():
+        if not isinstance(node_output, dict):
+            continue
+        node_images = node_output.get("images", [])
+        if not isinstance(node_images, list):
+            continue
+        for image in node_images:
+            if isinstance(image, dict) and isinstance(image.get("filename"), str):
+                images.append({
+                    "filename": image["filename"],
+                    "subfolder": str(image.get("subfolder", "")),
+                    "type": str(image.get("type", "output")),
+                })
+    return images
+
+
+@app.get("/api/generations/{prompt_id}")
+async def generation_status(prompt_id: str) -> dict[str, Any]:
+    try:
+        record = await fetch_generation_record(prompt_id)
+        if record is None:
+            async with httpx.AsyncClient(timeout=5) as client:
+                response = await client.get(f"{COMFY_URL}/queue")
+                response.raise_for_status()
+                queue = response.json()
+            state = "queued"
+            for item in queue.get("queue_running", []):
+                if isinstance(item, list) and len(item) > 1 and item[1] == prompt_id:
+                    state = "running"
+                    break
+            return {"prompt_id": prompt_id, "state": state, "images": []}
+        status = record.get("status", {})
+        completed = bool(status.get("completed")) if isinstance(status, dict) else False
+        images = flatten_output_images(record)
+        return {
+            "prompt_id": prompt_id,
+            "state": "completed" if completed else "running",
+            "images": [
+                {"url": f"/api/generations/{prompt_id}/images/{index}"}
+                for index, _ in enumerate(images)
+            ],
+        }
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail=f"Could not read ComfyUI generation status: {error}") from error
+
+
+@app.get("/api/generations/{prompt_id}/images/{image_index}")
+async def generation_image(prompt_id: str, image_index: int) -> Response:
+    try:
+        record = await fetch_generation_record(prompt_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="Generation output is not ready.")
+        images = flatten_output_images(record)
+        if image_index < 0 or image_index >= len(images):
+            raise HTTPException(status_code=404, detail="Generated image not found.")
+        image = images[image_index]
+        filename = image["filename"]
+        subfolder = image["subfolder"]
+        if Path(filename).name != filename or ".." in Path(subfolder).parts:
+            raise HTTPException(status_code=422, detail="ComfyUI returned an unsafe output path.")
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(
+                f"{COMFY_URL}/view",
+                params={"filename": filename, "subfolder": subfolder, "type": image["type"]},
+            )
+            response.raise_for_status()
+            content_type = response.headers.get("content-type", "application/octet-stream")
+            if not content_type.startswith("image/"):
+                raise HTTPException(status_code=422, detail="ComfyUI output is not an image.")
+            return Response(content=response.content, media_type=content_type)
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail=f"Could not retrieve generated image: {error}") from error
 
 
 @app.get("/api/jobs")
