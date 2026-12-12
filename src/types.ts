@@ -31,3 +31,13 @@ export interface ImageAnalysis {
 export interface LocalProject {
   id: string; name: string; description: string; created_at: string; updated_at: string;
 }
+export interface ChatConversation {
+  id: string; title: string; created_at: string; updated_at: string;
+}
+export interface ChatMessage {
+  id: string; conversation_id: string; role: "user" | "assistant";
+  content: string; asset_id: string | null; asset_url: string | null; created_at: string;
+}
+export interface ChatConversationDetail {
+  conversation: ChatConversation; messages: ChatMessage[];
+}
