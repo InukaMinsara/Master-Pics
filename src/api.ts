@@ -2,8 +2,11 @@ import type { ComfyStatus, HardwareInfo, HealthInfo, ImageAnalysis, LocalAsset, 
 const API = "http://127.0.0.1:8765";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = init?.body instanceof FormData ? {} : { "Content-Type": "application/json" };
-  const response = await fetch(API + path, { ...init, headers: { ...headers, ...init?.headers } });
+  const headers = new Headers(init?.headers);
+  if (!(init?.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const response = await fetch(API + path, { ...init, headers });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.detail || body.message || "Local service request failed.");
   return body as T;
@@ -29,4 +32,3 @@ export const api = {
       method: "POST", body: JSON.stringify({ workflow, prompt, negative_prompt }),
     }),
 };
-export const assetUrl = (id: string) => API + "/api/assets/" + encodeURIComponent(id) + "/file";
