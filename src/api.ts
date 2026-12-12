@@ -31,4 +31,8 @@ export const api = {
     request<{ prompt_id: string }>("/api/generate", {
       method: "POST", body: JSON.stringify({ workflow, prompt, negative_prompt }),
     }),
+  generation: (id: string) => request<{ state: string; images: Array<{ url: string }> }>(
+    "/api/generations/" + encodeURIComponent(id),
+  ),
+  interrupt: () => request<{ interrupted: boolean }>("/api/comfy/interrupt", { method: "POST" }),
 };
