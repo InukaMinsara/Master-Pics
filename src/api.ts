@@ -18,6 +18,7 @@ export const api = {
   comfy: () => request<ComfyStatus>("/api/comfy/status"),
   models: () => request<{ models: Array<Record<string, unknown>> }>("/api/models"),
   storage: () => request<Record<string, unknown>>("/api/storage"),
+  gallery: () => request<{ items: Array<Record<string, unknown>> }>("/api/gallery"),
   projects: () => request<{ projects: LocalProject[] }>("/api/projects"),
   createProject: (name: string) => request<LocalProject>("/api/projects", {
     method: "POST", body: JSON.stringify({ name, description: "" }),
