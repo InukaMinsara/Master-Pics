@@ -1,0 +1,32 @@
+import type { ComfyStatus, HardwareInfo, HealthInfo, ImageAnalysis, LocalAsset, LocalProject } from "./types";
+const API = "http://127.0.0.1:8765";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = init?.body instanceof FormData ? {} : { "Content-Type": "application/json" };
+  const response = await fetch(API + path, { ...init, headers: { ...headers, ...init?.headers } });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail || body.message || "Local service request failed.");
+  return body as T;
+}
+
+export const api = {
+  health: () => request<HealthInfo>("/api/health"),
+  hardware: () => request<HardwareInfo>("/api/system"),
+  comfy: () => request<ComfyStatus>("/api/comfy/status"),
+  models: () => request<{ models: Array<Record<string, unknown>> }>("/api/models"),
+  storage: () => request<Record<string, unknown>>("/api/storage"),
+  projects: () => request<{ projects: LocalProject[] }>("/api/projects"),
+  createProject: (name: string) => request<LocalProject>("/api/projects", {
+    method: "POST", body: JSON.stringify({ name, description: "" }),
+  }),
+  upload: (file: File) => {
+    const form = new FormData(); form.append("file", file);
+    return request<LocalAsset>("/api/assets/upload", { method: "POST", body: form });
+  },
+  analyze: (id: string) => request<ImageAnalysis>("/api/assets/" + encodeURIComponent(id) + "/analyze"),
+  generate: (workflow: Record<string, unknown>, prompt: string, negative_prompt: string) =>
+    request<{ prompt_id: string }>("/api/generate", {
+      method: "POST", body: JSON.stringify({ workflow, prompt, negative_prompt }),
+    }),
+};
+export const assetUrl = (id: string) => API + "/api/assets/" + encodeURIComponent(id) + "/file";
