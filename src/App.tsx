@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
 import {
-  Activity, Aperture, ArrowDownUp, ArrowRight, ArrowUpRight, Bookmark,
-  Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp,
-  Clock3, CloudOff, Cpu, Download, Film, FolderPlus, Grid2X2, HardDrive,
-  Image as ImageIcon, ImagePlus, Images, Layers3, LayoutDashboard, Library,
-  ListFilter, Maximize2, MessageCircle, MoreHorizontal, MousePointer2,
+  Activity, Aperture, ArrowRight, ArrowUpRight, Check, CheckCircle2,
+  ChevronDown, ChevronRight, CircleHelp, Clock3, CloudOff, Cpu, Film,
+  FolderPlus, HardDrive, Image as ImageIcon, ImagePlus, Images, Layers3,
+  LayoutDashboard, Maximize2, MessageCircle, MoreHorizontal, MousePointer2,
   Palette, Paperclip, PanelLeftClose, PanelRightClose, Plus, RefreshCw,
-  Search, Send, Settings, Settings2, ShieldCheck, SlidersHorizontal,
-  Sparkles, SquarePen, Timer, Trash2, Undo2, Upload, WandSparkles,
-  Workflow, X, Zap, ZoomIn, ZoomOut,
+  Search, Send, Settings, ShieldCheck, SlidersHorizontal, Sparkles,
+  SquarePen, Timer, Undo2, Upload, WandSparkles, Workflow, X, Zap,
+  ZoomIn, ZoomOut,
 } from "lucide-react";
 import { api } from "./api";
 import type {
