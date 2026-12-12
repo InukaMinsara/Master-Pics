@@ -29,13 +29,6 @@
     "active": true,
     "targets": [
       "nsis"
-    ],
-    "windows": {
-      "nsis": {
-        "shortcutName": "Local AI Image Studio",
-        "createDesktopShortcut": true,
-        "createStartMenuShortcut": true
-      }
-    }
+    ]
   }
 }
