@@ -77,7 +77,7 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    if (!generationId || generationState === "completed") return;
+    if (!generationId || generationState === "completed" || generationState === "failed") return;
     let stopped = false;
     const poll = async () => {
       try {
