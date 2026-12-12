@@ -31,3 +31,26 @@ jobs:
       - run: python -m compileall -q backend tests
       - run: python -c 'import backend.app.main; print("Backend import OK")'
       - run: pytest -q
+
+  windows-scripts:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          $files = @("scripts/setup.ps1", "scripts/dev.ps1")
+          foreach ($file in $files) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              (Join-Path $PWD $file),
+              [ref]$tokens,
+              [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              $parseErrors | Format-List
+              throw "PowerShell syntax errors in $file"
+            }
+            Write-Host "PowerShell syntax OK: $file"
+          }
