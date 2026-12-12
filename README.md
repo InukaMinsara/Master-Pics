@@ -23,6 +23,8 @@ See [Product requirements](docs/PRODUCT_REQUIREMENTS.md), [Architecture](docs/AR
 - Prompt and negative-prompt placeholder replacement
 - SQLite local project creation
 - Local image upload with format and dimension validation
+- Persistent on-device chat conversations, text messages, and image attachments
+- Chat UI with conversation switching and explicit notice when the editing model is not configured
 - Basic image dimensions, color mode, average RGB and brightness analysis
 - Unit tests for workflow placeholder parsing, output metadata and generation ID validation
 - Local disk and workspace usage overview
@@ -31,7 +33,7 @@ See [Product requirements](docs/PRODUCT_REQUIREMENTS.md), [Architecture](docs/AR
 
 ## Not yet implemented
 
-The conversational image editor, multi-turn image editing, image-to-image UI and pipelines, local LLM / vision adapters, immutable image revision history, inpainting, outpainting, background tools, upscaling, and packaged Python sidecar are not yet implemented. Existing placeholder pages are not working AI features and do not simulate successful edits.
+The local conversational UI and persisted message / image attachment history are implemented, but the actual local LLM response, multi-turn image edits, image-to-image execution UI and pipelines, local vision adapter, immutable image revision history, inpainting, outpainting, background tools, upscaling, and packaged Python sidecar are not yet implemented. Existing placeholder pages are not working AI features and do not simulate successful edits.
 
 ## Planned local architecture
 
