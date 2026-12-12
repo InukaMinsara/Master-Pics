@@ -2,6 +2,16 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# Keep the first native Tauri/Rust build within modest RAM and virtual-memory limits.
+# Respect explicit values supplied by the user or their environment.
+if (-not $env:CARGO_BUILD_JOBS) {
+    $env:CARGO_BUILD_JOBS = "1"
+}
+if (-not $env:CARGO_PROFILE_DEV_DEBUG) {
+    $env:CARGO_PROFILE_DEV_DEBUG = "0"
+}
+Write-Host "Rust build settings: jobs=$env:CARGO_BUILD_JOBS, dev debug info=$env:CARGO_PROFILE_DEV_DEBUG" -ForegroundColor Cyan
+
 if (-not $env:LOCAL_AI_STUDIO_HOME) {
     if (Test-Path "D:\") {
         $env:LOCAL_AI_STUDIO_HOME = "D:\LocalAIImageStudio"
