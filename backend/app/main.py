@@ -82,6 +82,27 @@ def database() -> Iterator[sqlite3.Connection]:
                 created_at TEXT NOT NULL
             )
         """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL,
+                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
+                content TEXT NOT NULL DEFAULT '',
+                asset_id TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(conversation_id) REFERENCES conversations(id),
+                FOREIGN KEY(asset_id) REFERENCES assets(id)
+            )
+        """)
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id, created_at)")
         yield connection
         connection.commit()
     except Exception:
@@ -120,6 +141,14 @@ class GenerateRequest(BaseModel):
     workflow: dict[str, Any]
     prompt: str = Field(min_length=1, max_length=12000)
     negative_prompt: str = Field(default="", max_length=12000)
+
+class ConversationCreate(BaseModel):
+    title: str = Field(default="New conversation", min_length=1, max_length=120)
+
+
+class MessageCreate(BaseModel):
+    content: str = Field(default="", max_length=12000)
+    asset_id: str | None = None
 
 
 def read_nvidia_smi() -> dict[str, Any] | None:
@@ -389,6 +418,118 @@ def get_asset(asset_id: str) -> sqlite3.Row:
     if row is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
     return row
+
+
+def conversation_record(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def message_record(row: sqlite3.Row) -> dict[str, Any]:
+    asset_id = row["asset_id"]
+    return {
+        "id": row["id"],
+        "conversation_id": row["conversation_id"],
+        "role": row["role"],
+        "content": row["content"],
+        "asset_id": asset_id,
+        "asset_url": f"/api/assets/{asset_id}/file" if asset_id else None,
+        "created_at": row["created_at"],
+    }
+
+
+@app.get("/api/conversations")
+def list_conversations() -> dict[str, list[dict[str, Any]]]:
+    with database() as connection:
+        rows = connection.execute(
+            "SELECT * FROM conversations ORDER BY updated_at DESC"
+        ).fetchall()
+    return {"conversations": [conversation_record(row) for row in rows]}
+
+
+@app.post("/api/conversations")
+def create_conversation(request: ConversationCreate) -> dict[str, Any]:
+    conversation_id = str(uuid.uuid4())
+    timestamp = now_iso()
+    record = {
+        "id": conversation_id,
+        "title": request.title.strip() or "New conversation",
+        "created_at": timestamp,
+        "updated_at": timestamp,
+    }
+    with database() as connection:
+        connection.execute(
+            "INSERT INTO conversations (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (record["id"], record["title"], timestamp, timestamp),
+        )
+    return {"conversation": record, "messages": []}
+
+
+@app.get("/api/conversations/{conversation_id}")
+def get_conversation(conversation_id: str) -> dict[str, Any]:
+    with database() as connection:
+        conversation = connection.execute(
+            "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        rows = connection.execute(
+            "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid",
+            (conversation_id,),
+        ).fetchall()
+    return {
+        "conversation": conversation_record(conversation),
+        "messages": [message_record(row) for row in rows],
+    }
+
+
+@app.post("/api/conversations/{conversation_id}/messages")
+def add_conversation_message(
+    conversation_id: str, request: MessageCreate
+) -> dict[str, Any]:
+    content = request.content.strip()
+    if not content and not request.asset_id:
+        raise HTTPException(status_code=422, detail="Write a message or attach an image.")
+    if request.asset_id:
+        get_asset(request.asset_id)
+    message_id = str(uuid.uuid4())
+    timestamp = now_iso()
+    with database() as connection:
+        conversation = connection.execute(
+            "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+        connection.execute(
+            "INSERT INTO messages (id, conversation_id, role, content, asset_id, created_at) VALUES (?, ?, 'user', ?, ?, ?)",
+            (message_id, conversation_id, content, request.asset_id, timestamp),
+        )
+        title = conversation["title"]
+        if title == "New conversation":
+            title_source = content or "Image editing"
+            title = title_source[:52] + ("…" if len(title_source) > 52 else "")
+        connection.execute(
+            "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
+            (title, timestamp, conversation_id),
+        )
+        row = connection.execute(
+            "SELECT * FROM messages WHERE id = ?", (message_id,)
+        ).fetchone()
+        updated = connection.execute(
+            "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+    return {
+        "conversation": conversation_record(updated),
+        "message": message_record(row),
+        "execution": {
+            "state": "not_configured",
+            "detail": "The local conversational editing model and image workflow are not configured yet. This message was saved locally; no image was edited.",
+        },
+    }
 
 
 @app.get("/api/assets/{asset_id}/file")
