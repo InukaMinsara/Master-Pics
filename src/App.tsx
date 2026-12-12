@@ -54,6 +54,9 @@ export default function App() {
   const [asset, setAsset] = useState<LocalAsset | null>(null);
   const [preview, setPreview] = useState("");
   const [analysis, setAnalysis] = useState<ImageAnalysis | null>(null);
+  const [generationId, setGenerationId] = useState("");
+  const [generationState, setGenerationState] = useState("idle");
+  const [generationImages, setGenerationImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const workflowRef = useRef<HTMLInputElement>(null);
 
@@ -72,6 +75,24 @@ export default function App() {
     const id = window.setTimeout(() => setToast(""), 4200);
     return () => window.clearTimeout(id);
   }, [toast]);
+
+  useEffect(() => {
+    if (!generationId || generationState === "completed") return;
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const status = await api.generation(generationId);
+        if (stopped) return;
+        setGenerationState(status.state);
+        setGenerationImages(status.images.map((item) => "http://127.0.0.1:8765" + item.url));
+      } catch (e) {
+        if (!stopped) setToast(e instanceof Error ? e.message : "Could not refresh generation status.");
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 2500);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [generationId, generationState]);
 
   async function uploadFile(file?: File) {
     if (!file) return;
@@ -99,9 +120,17 @@ export default function App() {
     try {
       setBusy(true);
       const result = await api.generate(JSON.parse(workflow) as Record<string, unknown>, prompt, negative);
+      setGenerationId(result.prompt_id);
+      setGenerationState("queued");
+      setGenerationImages([]);
       setToast("Generation queued. Job: " + result.prompt_id.slice(0, 12));
     } catch (e) { setToast(e instanceof Error ? e.message : "Could not queue generation."); }
     finally { setBusy(false); }
+  }
+
+  async function cancelGeneration() {
+    try { await api.interrupt(); setToast("ComfyUI interrupt requested."); }
+    catch (e) { setToast(e instanceof Error ? e.message : "Could not interrupt the job."); }
   }
 
   async function createProject() {
@@ -175,7 +204,7 @@ export default function App() {
         <div className="hint"><AlertCircle size={15} /> Checkpoint, sampler, VAE and resolution come from your imported workflow. This avoids guessing model-specific settings.</div>
         <div className="button-row"><button className="primary" disabled={busy || !comfy?.available || !workflow || !prompt.trim()} onClick={() => void generate()}><WandSparkles size={16} /> Queue generation</button><button className="secondary" onClick={() => { setPrompt(""); setNegative(""); }}>Clear</button></div>
       </section>
-      <section className="panel canvas"><div className="panel-head"><div><h3>Preview canvas</h3><p>Generated outputs stay in your local workspace.</p></div><ImageIcon size={18} /></div><div className="empty-canvas"><div><ImageIcon size={28} /></div><b>Your next creation starts here</b><span>Import a ComfyUI API workflow to enable generation.</span></div><footer><span><ShieldCheck size={14} /> Local processing</span><span><HardDrive size={14} /> Local output</span></footer></section>
+      <section className="panel canvas"><div className="panel-head"><div><h3>Preview canvas</h3><p>Generated outputs are streamed from your local ComfyUI instance.</p></div><ImageIcon size={18} /></div>{generationImages.length ? <div className="generated-grid">{generationImages.map((url, index) => <img key={url + index} src={url} alt={"Generated result " + (index + 1)} />)}</div> : <div className="empty-canvas"><div><ImageIcon size={28} /></div><b>{generationId ? "Generation " + generationState : "Your next creation starts here"}</b><span>{generationId ? "The local image engine is processing your workflow." : "Import a ComfyUI API workflow to enable generation."}</span></div>}{generationId && generationState !== "completed" && <button className="secondary cancel-job" onClick={() => void cancelGeneration()}>Cancel current job</button>}<footer><span><ShieldCheck size={14} /> Local processing</span><span><HardDrive size={14} /> Local output</span></footer></section>
     </div>;
   }
 
