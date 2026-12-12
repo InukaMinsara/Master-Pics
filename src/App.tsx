@@ -121,7 +121,6 @@ export default function App() {
   }
 
   const groups = [...new Set(nav.map((item) => item.group))];
-  const title = page;
 
   function unavailable(name: string, description: string, Icon: typeof ImageIcon) {
     return <div className="coming"><div className="coming-icon"><Icon size={28} /></div><small>MODULAR FEATURE</small><h2>{name}</h2><p>{description}</p><span className="warning-label"><AlertCircle size={14} /> Not implemented yet — no simulated feature.</span></div>;
