@@ -220,25 +220,31 @@ async def comfy_interrupt() -> dict[str, bool]:
         raise HTTPException(status_code=503, detail=f"ComfyUI is unavailable: {error}") from error
 
 
-def replace_placeholders(node: Any, prompt: str, negative: str) -> int:
-    hits = 0
+def replace_placeholders(node: Any, prompt: str, negative: str) -> tuple[int, int]:
+    prompt_hits = 0
+    negative_hits = 0
     if isinstance(node, dict):
         for key, value in list(node.items()):
             if isinstance(value, str):
-                hits += value.count("__PROMPT__")
+                prompt_hits += value.count("__PROMPT__")
+                negative_hits += value.count("__NEGATIVE_PROMPT__")
                 node[key] = value.replace("__PROMPT__", prompt).replace("__NEGATIVE_PROMPT__", negative)
             else:
-                hits += replace_placeholders(value, prompt, negative)
+                p_hits, n_hits = replace_placeholders(value, prompt, negative)
+                prompt_hits += p_hits
+                negative_hits += n_hits
     elif isinstance(node, list):
         for item in node:
-            hits += replace_placeholders(item, prompt, negative)
-    return hits
-
+            p_hits, n_hits = replace_placeholders(item, prompt, negative)
+            prompt_hits += p_hits
+            negative_hits += n_hits
+    return prompt_hits, negative_hits
 
 @app.post("/api/generate")
 async def generate(request: GenerateRequest) -> dict[str, Any]:
     workflow = json.loads(json.dumps(request.workflow))
-    if replace_placeholders(workflow, request.prompt, request.negative_prompt) == 0:
+    prompt_hits, _ = replace_placeholders(workflow, request.prompt, request.negative_prompt)
+    if prompt_hits == 0:
         raise HTTPException(
             status_code=422,
             detail="Workflow must contain __PROMPT__ in a text input. Add __NEGATIVE_PROMPT__ to the negative text input if needed.",
