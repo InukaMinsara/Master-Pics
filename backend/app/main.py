@@ -514,9 +514,66 @@ async def generation_image(prompt_id: str, image_index: int) -> Response:
             content_type = response.headers.get("content-type", "application/octet-stream")
             if not content_type.startswith("image/"):
                 raise HTTPException(status_code=422, detail="ComfyUI output is not an image.")
-            return Response(content=response.content, media_type=content_type)
+            extension = Path(filename).suffix.lower()
+            if extension not in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
+                extension = {
+                    "image/png": ".png",
+                    "image/jpeg": ".jpg",
+                    "image/webp": ".webp",
+                    "image/bmp": ".bmp",
+                }.get(content_type, ".png")
+            ensure_storage()
+            output_path = OUTPUT_DIR / f"{prompt_id}_{image_index}{extension}"
+            if not output_path.exists():
+                output_path.write_bytes(response.content)
+            return FileResponse(output_path, media_type=content_type, filename=output_path.name)
     except httpx.HTTPError as error:
         raise HTTPException(status_code=503, detail=f"Could not retrieve generated image: {error}") from error
+
+
+@app.get("/api/gallery")
+def gallery_items() -> dict[str, list[dict[str, Any]]]:
+    items: list[dict[str, Any]] = []
+    with database() as connection:
+        assets = connection.execute(
+            "SELECT id, filename, size_bytes, created_at FROM assets ORDER BY created_at DESC"
+        ).fetchall()
+    for asset in assets:
+        items.append({
+            "id": asset["id"],
+            "filename": asset["filename"],
+            "kind": "upload",
+            "size_bytes": asset["size_bytes"],
+            "created_at": asset["created_at"],
+            "url": f"/api/assets/{asset['id']}/file",
+        })
+    ensure_storage()
+    for path in OUTPUT_DIR.iterdir():
+        if path.is_file() and path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            items.append({
+                "id": path.name,
+                "filename": path.name,
+                "kind": "generated",
+                "size_bytes": stat.st_size,
+                "created_at": datetime.fromtimestamp(stat.st_mtime, timezone.utc).isoformat(),
+                "url": f"/api/outputs/{path.name}",
+            })
+    items.sort(key=lambda item: item["created_at"], reverse=True)
+    return {"items": items}
+
+
+@app.get("/api/outputs/{filename}")
+def get_generated_output(filename: str) -> FileResponse:
+    if Path(filename).name != filename or Path(filename).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".bmp"}:
+        raise HTTPException(status_code=400, detail="Invalid output filename.")
+    path = OUTPUT_DIR / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Generated output not found.")
+    return FileResponse(path, filename=path.name)
 
 
 @app.get("/api/jobs")
