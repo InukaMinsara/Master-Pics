@@ -1,0 +1,426 @@
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import sqlite3
+import subprocess
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
+import httpx
+import psutil
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+APP_NAME = "Local AI Image Studio"
+APP_VERSION = "0.1.0"
+COMFY_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/")
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+ALLOWED_TYPES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
+    "image/bmp": ".bmp",
+}
+
+
+def resolve_data_dir() -> Path:
+    configured = os.environ.get("LOCAL_AI_STUDIO_HOME")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    if os.name == "nt" and Path("D:/").exists():
+        return Path("D:/LocalAIImageStudio")
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        return Path(local_app_data) / "LocalAIImageStudio"
+    return Path.home() / ".local-ai-image-studio"
+
+
+DATA_DIR = resolve_data_dir()
+UPLOAD_DIR = DATA_DIR / "uploads"
+OUTPUT_DIR = DATA_DIR / "outputs"
+PROJECT_DIR = DATA_DIR / "projects"
+DB_PATH = DATA_DIR / "studio.sqlite3"
+
+
+def ensure_storage() -> None:
+    for directory in (DATA_DIR, UPLOAD_DIR, OUTPUT_DIR, PROJECT_DIR):
+        directory.mkdir(parents=True, exist_ok=True)
+
+
+@contextmanager
+def database() -> Iterator[sqlite3.Connection]:
+    ensure_storage()
+    connection = sqlite3.connect(DB_PATH)
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS projects (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS assets (
+                id TEXT PRIMARY KEY,
+                filename TEXT NOT NULL,
+                stored_name TEXT NOT NULL,
+                content_type TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL,
+                width INTEGER NOT NULL,
+                height INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+app = FastAPI(title=APP_NAME, version=APP_VERSION, docs_url="/api/docs")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1:1420",
+        "http://localhost:1420",
+        "http://tauri.localhost",
+        "https://tauri.localhost",
+        "tauri://localhost",
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type"],
+)
+
+
+class ProjectCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=1000)
+
+
+class GenerateRequest(BaseModel):
+    workflow: dict[str, Any]
+    prompt: str = Field(min_length=1, max_length=12000)
+    negative_prompt: str = Field(default="", max_length=12000)
+
+
+def read_nvidia_smi() -> dict[str, Any] | None:
+    executable = shutil.which("nvidia-smi")
+    if not executable:
+        return None
+    try:
+        result = subprocess.run(
+            [executable, "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            return None
+        parts = [part.strip() for part in result.stdout.strip().splitlines()[0].split(",")]
+        if len(parts) < 3:
+            return None
+        return {
+            "name": parts[0],
+            "vram_total_mb": int(float(parts[1])),
+            "vram_used_mb": int(float(parts[2])),
+        }
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    ensure_storage()
+    return {"status": "ok", "app": APP_NAME, "version": APP_VERSION, "data_dir": str(DATA_DIR)}
+
+
+@app.get("/api/system")
+def system_info() -> dict[str, Any]:
+    memory = psutil.virtual_memory()
+    gpu = read_nvidia_smi()
+    return {
+        "platform": platform.system(),
+        "platform_version": platform.version(),
+        "architecture": platform.machine(),
+        "cpu": platform.processor() or platform.machine() or "Unknown CPU",
+        "logical_cores": psutil.cpu_count(logical=True) or 1,
+        "ram_total_gb": round(memory.total / (1024**3), 2),
+        "ram_available_gb": round(memory.available / (1024**3), 2),
+        "gpu_name": gpu["name"] if gpu else None,
+        "gpu_vram_total_mb": gpu["vram_total_mb"] if gpu else None,
+        "gpu_vram_used_mb": gpu["vram_used_mb"] if gpu else None,
+        "cuda_available": False,
+        "cuda_runtime": None,
+        "profile": "nvidia" if gpu else "cpu",
+        "gpu_note": "NVIDIA driver detected; inference runtime compatibility is checked when an AI engine is configured." if gpu else "No NVIDIA GPU detected; CPU-safe mode is recommended.",
+    }
+
+
+@app.get("/api/comfy/status")
+async def comfy_status() -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=2.5) as client:
+            response = await client.get(f"{COMFY_URL}/system_stats")
+            response.raise_for_status()
+            return {"available": True, "base_url": COMFY_URL, "system_stats": response.json()}
+    except (httpx.HTTPError, ValueError) as error:
+        return {"available": False, "base_url": COMFY_URL, "error": str(error)}
+
+
+@app.get("/api/comfy/queue")
+async def comfy_queue() -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.get(f"{COMFY_URL}/queue")
+            response.raise_for_status()
+            return response.json()
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail=f"ComfyUI is unavailable: {error}") from error
+
+
+@app.get("/api/comfy/object-info")
+async def comfy_object_info() -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            response = await client.get(f"{COMFY_URL}/object_info")
+            response.raise_for_status()
+            return response.json()
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail=f"ComfyUI is unavailable: {error}") from error
+
+
+@app.post("/api/comfy/interrupt")
+async def comfy_interrupt() -> dict[str, bool]:
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.post(f"{COMFY_URL}/interrupt")
+            response.raise_for_status()
+            return {"interrupted": True}
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail=f"ComfyUI is unavailable: {error}") from error
+
+
+def replace_placeholders(node: Any, prompt: str, negative: str) -> int:
+    hits = 0
+    if isinstance(node, dict):
+        for key, value in list(node.items()):
+            if isinstance(value, str):
+                hits += value.count("__PROMPT__")
+                node[key] = value.replace("__PROMPT__", prompt).replace("__NEGATIVE_PROMPT__", negative)
+            else:
+                hits += replace_placeholders(value, prompt, negative)
+    elif isinstance(node, list):
+        for item in node:
+            hits += replace_placeholders(item, prompt, negative)
+    return hits
+
+
+@app.post("/api/generate")
+async def generate(request: GenerateRequest) -> dict[str, Any]:
+    workflow = json.loads(json.dumps(request.workflow))
+    if replace_placeholders(workflow, request.prompt, request.negative_prompt) == 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Workflow must contain __PROMPT__ in a text input. Add __NEGATIVE_PROMPT__ to the negative text input if needed.",
+        )
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.post(f"{COMFY_URL}/prompt", json={"prompt": workflow})
+            response.raise_for_status()
+            return response.json()
+    except httpx.HTTPStatusError as error:
+        detail = error.response.text[:1200]
+        raise HTTPException(status_code=422, detail=f"ComfyUI rejected the workflow: {detail}") from error
+    except httpx.HTTPError as error:
+        raise HTTPException(status_code=503, detail=f"ComfyUI is unavailable: {error}") from error
+
+
+@app.get("/api/models")
+def list_models() -> dict[str, list[dict[str, Any]]]:
+    folders: list[Path] = []
+    if os.environ.get("COMFYUI_MODELS_DIR"):
+        folders.append(Path(os.environ["COMFYUI_MODELS_DIR"]).expanduser())
+    if os.environ.get("COMFYUI_HOME"):
+        folders.append(Path(os.environ["COMFYUI_HOME"]) / "models" / "checkpoints")
+    folders.append(Path.home() / "ComfyUI" / "models" / "checkpoints")
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for folder in folders:
+        if not folder.is_dir():
+            continue
+        try:
+            for path in folder.iterdir():
+                if path.is_file() and path.suffix.lower() in {".safetensors", ".ckpt"}:
+                    key = str(path.resolve()).lower()
+                    if key not in seen:
+                        seen.add(key)
+                        models.append({"name": path.name, "path": str(path.resolve()), "size_bytes": path.stat().st_size})
+        except OSError:
+            continue
+    return {"models": models}
+
+
+@app.get("/api/storage")
+def storage_info() -> dict[str, Any]:
+    ensure_storage()
+    usage = shutil.disk_usage(DATA_DIR)
+
+    def directory_size(folder: Path) -> int:
+        total = 0
+        if folder.exists():
+            for item in folder.rglob("*"):
+                try:
+                    if item.is_file():
+                        total += item.stat().st_size
+                except OSError:
+                    continue
+        return total
+
+    return {
+        "data_dir": str(DATA_DIR),
+        "disk_total_bytes": usage.total,
+        "disk_free_bytes": usage.free,
+        "uploads_bytes": directory_size(UPLOAD_DIR),
+        "outputs_bytes": directory_size(OUTPUT_DIR),
+    }
+
+
+@app.get("/api/projects")
+def get_projects() -> dict[str, list[dict[str, Any]]]:
+    with database() as connection:
+        rows = connection.execute(
+            "SELECT id, name, description, created_at, updated_at FROM projects ORDER BY updated_at DESC"
+        ).fetchall()
+    return {"projects": [dict(row) for row in rows]}
+
+
+@app.post("/api/projects")
+def create_project(project: ProjectCreate) -> dict[str, Any]:
+    project_id = str(uuid.uuid4())
+    timestamp = now_iso()
+    record = {
+        "id": project_id,
+        "name": project.name.strip(),
+        "description": project.description.strip(),
+        "created_at": timestamp,
+        "updated_at": timestamp,
+    }
+    with database() as connection:
+        connection.execute(
+            "INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            (record["id"], record["name"], record["description"], timestamp, timestamp),
+        )
+    return record
+
+
+@app.post("/api/assets/upload")
+async def upload_asset(file: UploadFile = File(...)) -> dict[str, Any]:
+    content_type = (file.content_type or "").lower()
+    suffix = ALLOWED_TYPES.get(content_type)
+    if not suffix:
+        guessed = Path(file.filename or "").suffix.lower()
+        suffix = guessed if guessed in set(ALLOWED_TYPES.values()) else None
+    if not suffix:
+        raise HTTPException(status_code=415, detail="Supported formats: PNG, JPG, WEBP and BMP.")
+    data = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 20 MB upload limit.")
+    try:
+        from io import BytesIO
+        from PIL import Image
+        image = Image.open(BytesIO(data))
+        image.verify()
+        image = Image.open(BytesIO(data))
+        width, height = image.size
+        if width < 1 or height < 1 or width * height > 100_000_000:
+            raise ValueError("Image dimensions exceed the supported safety limit.")
+        detected_format = (image.format or "").upper()
+        if detected_format not in {"PNG", "JPEG", "WEBP", "BMP"}:
+            raise ValueError("Unsupported image content.")
+    except Exception as error:
+        raise HTTPException(status_code=422, detail=f"Invalid image file: {error}") from error
+
+    ensure_storage()
+    asset_id = str(uuid.uuid4())
+    stored_name = asset_id + suffix
+    (UPLOAD_DIR / stored_name).write_bytes(data)
+    timestamp = now_iso()
+    safe_name = Path(file.filename or ("image" + suffix)).name[:180]
+    with database() as connection:
+        connection.execute(
+            "INSERT INTO assets (id, filename, stored_name, content_type, size_bytes, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (asset_id, safe_name, stored_name, content_type or "application/octet-stream", len(data), width, height, timestamp),
+        )
+    return {
+        "id": asset_id, "filename": safe_name, "content_type": content_type,
+        "size_bytes": len(data), "width": width, "height": height, "created_at": timestamp,
+    }
+
+
+def get_asset(asset_id: str) -> sqlite3.Row:
+    with database() as connection:
+        row = connection.execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Asset not found.")
+    return row
+
+
+@app.get("/api/assets/{asset_id}/file")
+def get_asset_file(asset_id: str) -> FileResponse:
+    row = get_asset(asset_id)
+    path = UPLOAD_DIR / row["stored_name"]
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Stored image is missing.")
+    return FileResponse(path, media_type=row["content_type"], filename=row["filename"])
+
+
+@app.get("/api/assets/{asset_id}/analyze")
+def analyze_asset(asset_id: str) -> dict[str, Any]:
+    row = get_asset(asset_id)
+    path = UPLOAD_DIR / row["stored_name"]
+    try:
+        from PIL import Image, ImageStat
+        with Image.open(path) as source:
+            image = source.convert("RGB")
+            stats = ImageStat.Stat(image.resize((min(image.width, 512), min(image.height, 512))))
+            average = [round(value, 1) for value in stats.mean]
+            width, height = source.size
+            image_format, mode = source.format or "Unknown", source.mode
+    except Exception as error:
+        raise HTTPException(status_code=422, detail=f"Could not analyze image: {error}") from error
+    return {
+        "asset_id": asset_id, "filename": row["filename"], "width": width, "height": height,
+        "format": image_format, "mode": mode, "megapixels": round(width * height / 1_000_000, 2),
+        "average_rgb": average, "brightness_estimate": round(sum(average) / 3, 1),
+    }
+
+
+@app.get("/api/jobs")
+async def jobs_status() -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            response = await client.get(f"{COMFY_URL}/queue")
+            response.raise_for_status()
+            return response.json()
+    except httpx.HTTPError:
+        return {"queue_running": [], "queue_pending": [], "available": False}
