@@ -3,10 +3,10 @@ import {
   Activity, AlertCircle, ArrowRight, Bookmark, CheckCircle2, Clock3, Cpu,
   FileImage, FolderOpen, HardDrive, Image as ImageIcon, Images, Layers3,
   LayoutDashboard, MessageSquare, Monitor, Plus, RefreshCw, ScanEye, Settings,
-  ShieldCheck, Sparkles, Upload, WandSparkles, WifiOff, Workflow, X, Zap,
+  ShieldCheck, Sparkles, Upload, WandSparkles, WifiOff, Workflow, X, Zap, Send, Paperclip,
 } from "lucide-react";
 import { api } from "./api";
-import type { ComfyStatus, HardwareInfo, HealthInfo, ImageAnalysis, LocalAsset, LocalProject } from "./types";
+import type { ChatConversation, ChatMessage, ComfyStatus, HardwareInfo, HealthInfo, ImageAnalysis, LocalAsset, LocalProject } from "./types";
 
 type Page = "Dashboard" | "Generate" | "AI Chat" | "Analyze" | "Image Editor" | "Gallery" | "Projects" | "Workflows" | "Models" | "Prompt Library" | "History" | "Storage" | "Settings";
 const nav: Array<{ name: Page; group: string; icon: typeof LayoutDashboard }> = [
@@ -48,6 +48,14 @@ export default function App() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [busy, setBusy] = useState(false);
+  const [conversations, setConversations] = useState<ChatConversation[]>([]);
+  const [activeConversation, setActiveConversation] = useState<ChatConversation | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatDraft, setChatDraft] = useState("");
+  const [chatAttachment, setChatAttachment] = useState<LocalAsset | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatNotice, setChatNotice] = useState("");
+
   const [prompt, setPrompt] = useState("");
   const [negative, setNegative] = useState("");
   const [workflow, setWorkflow] = useState("");
@@ -61,6 +69,8 @@ export default function App() {
   const [generationImages, setGenerationImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const workflowRef = useRef<HTMLInputElement>(null);
+  const chatFileRef = useRef<HTMLInputElement>(null);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(async () => {
     setError("");
@@ -81,6 +91,31 @@ export default function App() {
       .finally(() => { if (active) setGalleryLoading(false); });
     return () => { active = false; };
   }, [page, generationState]);
+
+  useEffect(() => {
+    if (page !== "AI Chat") return;
+    let active = true;
+    api.conversations().then(async (result) => {
+      if (!active) return;
+      setConversations(result.conversations);
+      if (result.conversations.length) {
+        const detail = await api.conversation(result.conversations[0].id);
+        if (!active) return;
+        setActiveConversation(detail.conversation);
+        setChatMessages(detail.messages);
+      } else {
+        setActiveConversation(null);
+        setChatMessages([]);
+      }
+    }).catch((e) => {
+      if (active) setChatNotice(e instanceof Error ? e.message : "Could not load local conversations.");
+    });
+    return () => { active = false; };
+  }, [page]);
+
+  useEffect(() => {
+    if (page === "AI Chat") chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [page, chatMessages, chatBusy]);
 
   useEffect(() => {
     if (!toast) return;
@@ -116,6 +151,73 @@ export default function App() {
       setAsset(saved); setAnalysis(null); setToast("Image saved to your local workspace.");
     } catch (e) { setToast(e instanceof Error ? e.message : "Image upload failed."); }
     finally { setBusy(false); }
+  }
+
+  async function loadConversation(id: string) {
+    try {
+      const detail = await api.conversation(id);
+      setActiveConversation(detail.conversation);
+      setChatMessages(detail.messages);
+      setChatAttachment(null);
+      setChatNotice("");
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Could not open conversation.");
+    }
+  }
+
+  async function createChat() {
+    try {
+      const detail = await api.createConversation();
+      setActiveConversation(detail.conversation);
+      setChatMessages([]);
+      setChatDraft("");
+      setChatAttachment(null);
+      setChatNotice("");
+      setConversations((current) => [detail.conversation, ...current]);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Could not create conversation.");
+    }
+  }
+
+  async function uploadChatFile(file?: File) {
+    if (!file) return;
+    setChatBusy(true);
+    try {
+      const saved = await api.upload(file);
+      setChatAttachment(saved);
+      setChatNotice("Image attached. Add an instruction and send it to save the request in this chat.");
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Could not attach image.");
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
+  async function sendChatMessage() {
+    if ((!chatDraft.trim() && !chatAttachment) || chatBusy) return;
+    setChatBusy(true);
+    try {
+      let conversation = activeConversation;
+      if (!conversation) {
+        const created = await api.createConversation();
+        conversation = created.conversation;
+        setActiveConversation(conversation);
+      }
+      const result = await api.sendMessage(conversation.id, chatDraft, chatAttachment?.id || null);
+      setChatMessages((current) => [...current, result.message]);
+      setActiveConversation(result.conversation);
+      setConversations((current) => [
+        result.conversation,
+        ...current.filter((item) => item.id !== result.conversation.id),
+      ]);
+      setChatDraft("");
+      setChatAttachment(null);
+      setChatNotice(result.execution.detail);
+    } catch (e) {
+      setToast(e instanceof Error ? e.message : "Could not save chat message.");
+    } finally {
+      setChatBusy(false);
+    }
   }
 
   async function analyze() {
@@ -220,6 +322,48 @@ export default function App() {
     </div>;
   }
 
+  function chatPage() {
+    return <div className="chat-layout">
+      <aside className="panel chat-history">
+        <div className="chat-history-head"><div><h3>Conversations</h3><p>Saved on this device</p></div><button className="icon-button" onClick={() => void createChat()} title="New chat"><Plus size={17} /></button></div>
+        <button className="primary full chat-new" onClick={() => void createChat()}><Plus size={15} /> New chat</button>
+        <div className="chat-history-list">
+          {conversations.length ? conversations.map((item) => <button key={item.id} className={"chat-history-item " + (activeConversation?.id === item.id ? "selected" : "")} onClick={() => void loadConversation(item.id)}>
+            <MessageSquare size={15} /><span><b>{item.title}</b><small>{new Date(item.updated_at).toLocaleString()}</small></span>
+          </button>) : <div className="chat-history-empty">Your saved conversations will appear here.</div>}
+        </div>
+      </aside>
+      <section className="panel chat-main">
+        <div className="chat-main-head">
+          <div><h3>{activeConversation?.title || "New image editing chat"}</h3><p>Describe edits naturally and keep each request in its conversation.</p></div>
+          <span className={"pill " + (comfy?.available ? "good" : "")}>{comfy?.available ? "IMAGE ENGINE ONLINE" : "IMAGE ENGINE OFFLINE"}</span>
+        </div>
+        <div className="chat-thread">
+          {chatMessages.length ? chatMessages.map((message) => <article className={"chat-bubble " + message.role} key={message.id}>
+            <div className="chat-bubble-role">{message.role === "user" ? "YOU" : "LOCAL AI"}</div>
+            {message.asset_url && <img className="chat-attachment-image" src={api.assetUrl(message.asset_id || "")} alt="Attached reference" />}
+            {message.content && <p>{message.content}</p>}
+            <time>{new Date(message.created_at).toLocaleString()}</time>
+          </article>) : <div className="chat-welcome">
+            <div><Sparkles size={25} /></div><h2>What would you like to create?</h2>
+            <p>Attach an image and describe the changes you want. Your conversation and image references are saved locally.</p>
+            <div className="chat-suggestions"><span>Change the background</span><span>Make it cinematic</span><span>Improve the lighting</span></div>
+          </div>}
+          <div ref={chatEndRef} />
+        </div>
+        {chatNotice && <div className="chat-status-note"><AlertCircle size={15} /><span>{chatNotice}</span><button onClick={() => setChatNotice("")} aria-label="Dismiss notice"><X size={14} /></button></div>}
+        {chatAttachment && <div className="chat-pending-attachment"><img src={api.assetUrl(chatAttachment.id)} alt="Pending attachment" /><div><b>{chatAttachment.filename}</b><small>{bytes(chatAttachment.size_bytes)} · Saved locally</small></div><button className="icon-button" onClick={() => setChatAttachment(null)} title="Remove attachment"><X size={15} /></button></div>}
+        <div className="chat-composer">
+          <input ref={chatFileRef} hidden type="file" accept="image/png,image/jpeg,image/webp,image/bmp" onChange={(e) => void uploadChatFile(e.target.files?.[0])} />
+          <button className="secondary chat-attach" disabled={chatBusy} onClick={() => chatFileRef.current?.click()} title="Attach image"><Paperclip size={17} /></button>
+          <textarea value={chatDraft} onChange={(e) => setChatDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void sendChatMessage(); } }} rows={2} placeholder="Describe how you want to edit the image…" />
+          <button className="primary chat-send" disabled={chatBusy || (!chatDraft.trim() && !chatAttachment)} onClick={() => void sendChatMessage()} title="Send message">{chatBusy ? <RefreshCw size={17} className="spin" /> : <Send size={17} />}</button>
+        </div>
+        <div className="chat-privacy"><ShieldCheck size={13} /> Local conversation storage · No cloud AI calls</div>
+      </section>
+    </div>;
+  }
+
   function analyzePage() {
     return <div className="columns analyze-grid">
       <section className="panel"><div className="panel-head"><div><h3>Image analyzer</h3><p>Upload an image for local file and visual-property analysis.</p></div><ScanEye size={19} /></div>
@@ -284,7 +428,7 @@ export default function App() {
       case "Projects": return projectsPage();
       case "Models": return modelsPage();
       case "Storage": return storagePage();
-      case "AI Chat": return unavailable("Local AI Chat", "A separately installed local language model will power chat and prompt assistance. There is no remote API fallback.", MessageSquare);
+      case "AI Chat": return chatPage();
       case "Image Editor": return unavailable("Image editing studio", "Non-destructive layers, masks, inpainting, outpainting and local editing workflows are planned.", ImageIcon);
       case "Gallery": return galleryPage();
       case "Workflows": return unavailable("Workflow studio", "Reusable ComfyUI pipelines and a visual workflow editor are planned. API workflows can already be imported in Generate.", Workflow);
