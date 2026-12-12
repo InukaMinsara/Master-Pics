@@ -42,6 +42,8 @@ export default function App() {
   const [comfy, setComfy] = useState<ComfyStatus | null>(null);
   const [projects, setProjects] = useState<LocalProject[]>([]);
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
+  const [galleryItems, setGalleryItems] = useState<Array<Record<string, unknown>>>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
   const [storage, setStorage] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
@@ -70,6 +72,16 @@ export default function App() {
     } catch (e) { setError(e instanceof Error ? e.message : "Local service is unavailable."); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    if (page !== "Gallery") return;
+    let active = true;
+    setGalleryLoading(true);
+    api.gallery().then((result) => { if (active) setGalleryItems(result.items); })
+      .catch((e) => { if (active) setToast(e instanceof Error ? e.message : "Could not load gallery."); })
+      .finally(() => { if (active) setGalleryLoading(false); });
+    return () => { active = false; };
+  }, [page, generationState]);
+
   useEffect(() => {
     if (!toast) return;
     const id = window.setTimeout(() => setToast(""), 4200);
@@ -242,6 +254,21 @@ export default function App() {
     </section>;
   }
 
+  function galleryPage() {
+    return <section className="panel">
+      <div className="panel-head"><div><h3>Your local image library</h3><p>Uploaded references and generated previews saved on this computer.</p></div><Images size={18} /></div>
+      {galleryLoading ? <div className="empty">Loading local images…</div> : galleryItems.length ? <div className="gallery-grid">
+        {galleryItems.map((item) => {
+          const url = "http://127.0.0.1:8765" + String(item.url || "");
+          return <article className="gallery-card" key={String(item.id)}>
+            <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={String(item.filename || "Local image")} loading="lazy" /></a>
+            <div><b title={String(item.filename)}>{String(item.filename)}</b><small>{String(item.kind || "image").toUpperCase()} · {bytes(item.size_bytes)}</small></div>
+          </article>;
+        })}
+      </div> : <div className="empty">Your gallery is empty. Upload an image in Analyze or generate an image with ComfyUI.</div>}
+    </section>;
+  }
+
   function storagePage() {
     return <section className="panel"><div className="panel-head"><div><h3>Local storage</h3><p>Disk capacity and workspace usage.</p></div><HardDrive size={18} /></div>
       {storage ? <div className="details"><div className="wide"><small>Workspace</small><b>{String(storage.data_dir)}</b></div><div><small>Disk free</small><b>{bytes(storage.disk_free_bytes)}</b></div><div><small>Disk total</small><b>{bytes(storage.disk_total_bytes)}</b></div><div><small>Uploads</small><b>{bytes(storage.uploads_bytes)}</b></div><div><small>Generated outputs</small><b>{bytes(storage.outputs_bytes)}</b></div></div> : <div className="empty">Storage information unavailable until the service connects.</div>}
@@ -259,7 +286,7 @@ export default function App() {
       case "Storage": return storagePage();
       case "AI Chat": return unavailable("Local AI Chat", "A separately installed local language model will power chat and prompt assistance. There is no remote API fallback.", MessageSquare);
       case "Image Editor": return unavailable("Image editing studio", "Non-destructive layers, masks, inpainting, outpainting and local editing workflows are planned.", ImageIcon);
-      case "Gallery": return unavailable("Image gallery", "A searchable local asset library with collections, tags, favorites and generation metadata is planned.", Images);
+      case "Gallery": return galleryPage();
       case "Workflows": return unavailable("Workflow studio", "Reusable ComfyUI pipelines and a visual workflow editor are planned. API workflows can already be imported in Generate.", Workflow);
       case "Prompt Library": return unavailable("Prompt library", "Save, tag, search and reuse prompt templates and negative prompts.", Bookmark);
       case "History": return unavailable("Generation history", "Persistent generation history with model, prompt, seed, output and retry support is planned.", Clock3);
