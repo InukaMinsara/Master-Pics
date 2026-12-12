@@ -165,7 +165,7 @@ export default function App() {
       <div className="section-title"><div><small>SYSTEM OVERVIEW</small><h2>Your workspace</h2></div><button className="icon-button" onClick={() => void refresh()}><RefreshCw size={16} /></button></div>
       <div className="stats">
         <Stat icon={Cpu} label="PROCESSOR" value={hardware?.cpu || "Detecting…"} detail={hardware ? hardware.logical_cores + " logical cores" : "Waiting for service"} />
-        <Stat icon={Monitor} label="GRAPHICS" value={hardware?.gpu_name || "CPU mode"} detail={hardware?.cuda_available ? "CUDA available" : "No CUDA runtime detected"} tone="purple" />
+        <Stat icon={Monitor} label="GRAPHICS" value={hardware?.gpu_name || "CPU mode"} detail={hardware?.cuda_available ? "CUDA available" : hardware?.gpu_name ? "NVIDIA driver found; runtime not validated" : "No NVIDIA GPU detected"} tone="purple" />
         <Stat icon={Activity} label="MEMORY" value={hardware ? hardware.ram_available_gb.toFixed(1) + " GB free" : "—"} detail={hardware ? hardware.ram_total_gb.toFixed(1) + " GB installed" : "Waiting for diagnostics"} tone="green" />
         <Stat icon={Zap} label="IMAGE ENGINE" value={comfy?.available ? "Connected" : "Offline"} detail={comfy?.base_url || "ComfyUI not detected"} tone="amber" />
       </div>
@@ -188,7 +188,7 @@ export default function App() {
           <div><small>Installed RAM</small><b>{hardware.ram_total_gb.toFixed(1)} GB</b></div>
           <div><small>GPU memory</small><b>{hardware.gpu_vram_total_mb ? (hardware.gpu_vram_total_mb / 1024).toFixed(1) + " GB" : "Not detected"}</b></div>
           <div><small>Recommended profile</small><b>{hardware.profile === "nvidia" ? "NVIDIA GPU" : "CPU Safe Mode"}</b></div>
-          <div><small>CUDA</small><b>{hardware.cuda_available ? "Available" : "Unavailable"}</b></div>
+          <div><small>CUDA</small><b>{hardware.cuda_available ? "Available" : hardware.gpu_name ? "Not validated yet" : "No NVIDIA GPU"}</b></div>
         </div> : <div className="empty">Connect the local service to detect this computer.</div>}
       </section>
     </>;
