@@ -125,7 +125,7 @@ export default function App() {
       setLlm(l);
       setProjects(p.projects);
       setModels(m.models);
-      setSelectedCheckpoint((current) => current || String(m.models[0]?.name || ""));
+      setSelectedCheckpoint((current) => current || String(m.models.find((model) => String(model.category || "Checkpoint") === "Checkpoint")?.name || ""));
       setStorage(s);
     } catch (e) {
       setError(e instanceof Error ? e.message : "The local service is not responding.");
@@ -281,7 +281,7 @@ export default function App() {
       return;
     }
     if (!comfy?.available) { notify("The local image engine is offline. Start ComfyUI to continue."); return; }
-    const checkpoint = selectedCheckpoint || String(models[0]?.name || "");
+    const checkpoint = selectedCheckpoint || String(models.find((model) => String(model.category || "Checkpoint") === "Checkpoint")?.name || "");
     if ((!workflowImported || !workflowJson) && !checkpoint) {
       notify("No local image checkpoint was found. Add a compatible checkpoint to ComfyUI/models/checkpoints, then refresh the model list.");
       return;
@@ -428,8 +428,8 @@ export default function App() {
       <aside className="create-inspector">
         <div className="inspector-heading"><span className="tiny-label">GENERATION SETTINGS</span><b>Fine tune your output</b></div>
         <div className="setting-group"><label>LOCAL IMAGE MODEL</label>
-          {models.length > 0 ? <select className="model-picker" value={selectedCheckpoint || String(models[0]?.name || "")} onChange={(e) => setSelectedCheckpoint(e.target.value)}>
-            {models.map((model, index) => <option key={String(model.name || index)} value={String(model.name || "")}>{String(model.name || "Local checkpoint")}</option>)}
+          {models.some((model) => String(model.category || "Checkpoint") === "Checkpoint") ? <select className="model-picker" value={selectedCheckpoint || String(models.find((model) => String(model.category || "Checkpoint") === "Checkpoint")?.name || "")} onChange={(e) => setSelectedCheckpoint(e.target.value)}>
+            {models.filter((model) => String(model.category || "Checkpoint") === "Checkpoint").map((model, index) => <option key={String(model.name || index)} value={String(model.name || "")}>{String(model.name || "Local checkpoint")}</option>)}
           </select> : <div className="settings-note"><CloudOff size={14}/><span>No checkpoint detected. Add a compatible .safetensors model to ComfyUI/models/checkpoints and refresh.</span></div>}
         </div>
         <div className="setting-group"><label>VISUAL STYLE</label><button className="select-card" onClick={() => setSelectedStyle((current) => { const index = stylePresets.findIndex((style) => style.name === current); return stylePresets[(index + 1) % stylePresets.length].name; })}><span className="style-swatch" style={{background:stylePresets.find((s) => s.name === selectedStyle)?.background}}/><span><b>{selectedStyle}</b><small>Selected style direction</small></span><ChevronDown size={14}/></button></div>
