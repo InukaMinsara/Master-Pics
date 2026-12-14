@@ -76,7 +76,7 @@ Master-Pics connects to Ollama at http://127.0.0.1:11434. The default model is q
 
 ### Local Image Generation
 
-Install and start [ComfyUI](https://www.comfy.org/download) at http://127.0.0.1:8188. Place a compatible Stable Diffusion checkpoint (.safetensors or .ckpt) in ComfyUI/models/checkpoints, then refresh the model list in Master-Pics. The Create page can run the built-in 512×512 text-to-image workflow without importing workflow JSON. Imported ComfyUI API workflows remain available for advanced use.
+Install and start [ComfyUI](https://www.comfy.org/download) at http://127.0.0.1:8188. The intended default image checkpoint is **Realistic Vision V6.0 B1 — V5.1 Hyper (VAE)**. Its recommended pruned FP16 file is `Realistic_Vision_V5.1_Hyper_pruned.safetensors` (about 1.99 GB). Put that file in ComfyUI's `models/checkpoints` folder and refresh the model list in Master-Pics; the app will prefer it automatically when found. The built-in 512×512 workflow uses the Hyper guidance: DPM++ SDE / Karras, 6 steps and CFG 1.8. The 512×512, single-image preset is a conservative starting point for a 6 GB GPU; actual speed and memory use depend on ComfyUI, drivers and other running apps. Imported ComfyUI API workflows remain available for advanced use.
 
 ## Current image generation foundation
 
