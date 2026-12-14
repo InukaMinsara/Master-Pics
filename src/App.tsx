@@ -25,6 +25,10 @@ const navGroups = [
     { id: "Studio" as Page, label: "Chat", icon: MessageCircle },
     { id: "Create" as Page, label: "Create", icon: WandSparkles },
   ] },
+  { label: "LOCAL ENGINE", items: [
+    { id: "Models" as Page, label: "Models", icon: Cpu },
+    { id: "Workflows" as Page, label: "Workflows", icon: Layers3 },
+  ] },
 ];
 
 const stylePresets = [
@@ -121,7 +125,7 @@ export default function App() {
       setLlm(l);
       setProjects(p.projects);
       setModels(m.models);
-      setSelectedCheckpoint((current) => current || String(m.models[0]?.name || ""));
+      setSelectedCheckpoint((current) => current || String(m.models.find((model) => String(model.category || "Checkpoint") === "Checkpoint")?.name || ""));
       setStorage(s);
     } catch (e) {
       setError(e instanceof Error ? e.message : "The local service is not responding.");
@@ -277,7 +281,7 @@ export default function App() {
       return;
     }
     if (!comfy?.available) { notify("The local image engine is offline. Start ComfyUI to continue."); return; }
-    const checkpoint = selectedCheckpoint || String(models[0]?.name || "");
+    const checkpoint = selectedCheckpoint || String(models.find((model) => String(model.category || "Checkpoint") === "Checkpoint")?.name || "");
     if ((!workflowImported || !workflowJson) && !checkpoint) {
       notify("No local image checkpoint was found. Add a compatible checkpoint to ComfyUI/models/checkpoints, then refresh the model list.");
       return;
@@ -325,7 +329,7 @@ export default function App() {
     Library: { eyebrow: "YOUR ASSETS", title: "Asset library", detail: "Browse uploaded images and locally generated outputs." },
     Styles: { eyebrow: "CREATIVE DIRECTION", title: "Styles & templates", detail: "Choose a visual direction to guide your next prompt." },
     Workflows: { eyebrow: "CREATIVE TOOLKIT", title: "Creative tools", detail: "A home for reusable local image workflows and editing tools." },
-    Models: { eyebrow: "LOCAL AI RUNTIME", title: "Models", detail: "Check the local image engine and installed model files." },
+    Models: { eyebrow: "LOCAL AI RUNTIME", title: "Model manager", detail: "Scan, organize and connect compatible local models through ComfyUI." },
     History: { eyebrow: "RECENT ACTIVITY", title: "History", detail: "Return to a previous conversation or saved image." },
     Settings: { eyebrow: "PREFERENCES", title: "Settings", detail: "Local hardware, privacy and workspace configuration." },
   };
@@ -424,8 +428,8 @@ export default function App() {
       <aside className="create-inspector">
         <div className="inspector-heading"><span className="tiny-label">GENERATION SETTINGS</span><b>Fine tune your output</b></div>
         <div className="setting-group"><label>LOCAL IMAGE MODEL</label>
-          {models.length > 0 ? <select className="model-picker" value={selectedCheckpoint || String(models[0]?.name || "")} onChange={(e) => setSelectedCheckpoint(e.target.value)}>
-            {models.map((model, index) => <option key={String(model.name || index)} value={String(model.name || "")}>{String(model.name || "Local checkpoint")}</option>)}
+          {models.some((model) => String(model.category || "Checkpoint") === "Checkpoint") ? <select className="model-picker" value={selectedCheckpoint || String(models.find((model) => String(model.category || "Checkpoint") === "Checkpoint")?.name || "")} onChange={(e) => setSelectedCheckpoint(e.target.value)}>
+            {models.filter((model) => String(model.category || "Checkpoint") === "Checkpoint").map((model, index) => <option key={String(model.name || index)} value={String(model.name || "")}>{String(model.name || "Local checkpoint")}</option>)}
           </select> : <div className="settings-note"><CloudOff size={14}/><span>No checkpoint detected. Add a compatible .safetensors model to ComfyUI/models/checkpoints and refresh.</span></div>}
         </div>
         <div className="setting-group"><label>VISUAL STYLE</label><button className="select-card" onClick={() => setSelectedStyle((current) => { const index = stylePresets.findIndex((style) => style.name === current); return stylePresets[(index + 1) % stylePresets.length].name; })}><span className="style-swatch" style={{background:stylePresets.find((s) => s.name === selectedStyle)?.background}}/><span><b>{selectedStyle}</b><small>Selected style direction</small></span><ChevronDown size={14}/></button></div>
@@ -501,13 +505,19 @@ export default function App() {
   }
 
   function renderModels() {
+    const categories = ["Checkpoint", "LoRA", "Diffusion model", "Text encoder", "VAE", "ControlNet", "Upscaler", "CLIP Vision", "IP-Adapter", "Style model", "Other"];
     return <div className="models-page">
-      <section className="engine-overview"><div className="engine-orb"><Zap size={23}/></div><div><span className="tiny-label">LOCAL EXECUTION ENGINE</span><h2>{comfy?.available ? "ComfyUI connected" : "Connect your local engine"}</h2><p>{comfy?.available ? "The local ComfyUI service responded to its system status request." : "Master-Pics is designed to run models on your computer. No cloud AI fallback is used."}</p></div><span className={"pill " + (comfy?.available ? "good" : "")}>{comfy?.available ? "ONLINE" : "OFFLINE"}</span></section>
+      <section className="engine-overview"><div className="engine-orb"><Zap size={23}/></div><div><span className="tiny-label">LOCAL EXECUTION ENGINE</span><h2>{comfy?.available ? "ComfyUI connected" : "Connect your local engine"}</h2><p>{comfy?.available ? "ComfyUI is connected. Master-Pics reads its installed model lists and loader capabilities." : "Start your local ComfyUI server to scan model folders and available loader nodes. No cloud AI fallback is used."}</p></div><span className={"pill " + (comfy?.available ? "good" : "")}>{comfy?.available ? "ONLINE" : "OFFLINE"}</span></section>
       <div className="section-heading"><div><span className="tiny-label">HARDWARE PROFILE</span><b>This device</b></div><button className="text-link" onClick={() => void refreshSystem()}>Refresh diagnostics</button></div>
       <div className="hardware-grid"><div><Cpu size={17}/><small>Processor</small><b>{hardware?.cpu || "Detecting..."}</b></div><div><Zap size={17}/><small>Graphics</small><b>{hardware?.gpu_name || "CPU mode"}</b></div><div><Activity size={17}/><small>Memory</small><b>{hardware ? hardware.ram_total_gb.toFixed(1) + " GB RAM" : "—"}</b></div><div><Layers3 size={17}/><small>GPU memory</small><b>{hardware?.gpu_vram_total_mb ? (hardware.gpu_vram_total_mb/1024).toFixed(1) + " GB VRAM" : "Not detected"}</b></div></div>
-      <div className="section-heading"><div><span className="tiny-label">IMAGE CHECKPOINTS</span><b>Installed local models</b></div><span>{models.length} found</span></div>
-      {models.length ? <div className="model-list">{models.map((model,index) => <div className="model-row" key={String(model.path || index)}><div className="model-icon"><Layers3 size={17}/></div><div><b>{String(model.name)}</b><small>{String(model.path)}</small></div><span>{formatBytes(model.size_bytes)}</span></div>)}</div> : <EmptyArtwork icon="layers" title="No checkpoints detected" detail="Install a compatible checkpoint locally, then refresh the model list."/>}
-      <div className="settings-note"><ShieldCheck size={14}/><span>Model downloads are never automatic. Install paths and large files should be confirmed before downloading.</span></div>
+      <div className="section-heading"><div><span className="tiny-label">UNIVERSAL MODEL LIBRARY</span><b>Installed model files</b></div><div><span>{models.length} detected</span><button className="text-link" onClick={() => void refreshSystem()}> · Scan again</button></div></div>
+      {categories.map((category) => {
+        const items = models.filter((model) => String(model.category || "Checkpoint") === category);
+        return <section className="settings-section" key={category}><div><b>{category}</b><p>{items.length ? items.length + " detected" : "No files detected"}</p></div><div className="model-list">{items.length ? items.map((model,index) => <div className="model-row" key={String(model.path || model.name || index)}><div className="model-icon"><Layers3 size={17}/></div><div><b>{String(model.name || "Unnamed model")}</b><small>{String(model.path || "Listed by ComfyUI")}</small></div><span>{formatBytes(model.size_bytes)}</span></div>) : <span className="small-empty">—</span>}</div></section>;
+      })}
+      <div className="section-heading"><div><span className="tiny-label">HOW TO ADD A MODEL</span><b>Connect a model later</b></div></div>
+      <section className="settings-section"><div><b>1. Put model files in the matching ComfyUI model folder</b><p>Checkpoints → checkpoints · LoRAs → loras · VAEs → vae · Diffusion models → diffusion_models · Text encoders → text_encoders.</p><b>2. Refresh ComfyUI, then scan again</b><p>Master-Pics reads model names from ComfyUI's live loader lists and scans common model folders. It does not download or move large model files.</p><b>3. Use a compatible workflow for advanced model families</b><p>Some architectures need extra text encoders, VAEs, custom nodes or a dedicated workflow. In Create, use Advanced workflow to import a ComfyUI API-format JSON workflow.</p><button className="secondary-action" onClick={() => setPage("Create")}><Layers3 size={14}/> Open Create & workflow import</button></div></section>
+      <div className="settings-note"><ShieldCheck size={14}/><span>Read-only scan: no model files are moved, renamed, deleted or downloaded. A listed file is not automatically guaranteed to be compatible with every workflow.</span></div>
     </div>;
   }
 

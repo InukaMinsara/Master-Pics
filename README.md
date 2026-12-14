@@ -77,6 +77,13 @@ Master-Pics connects to Ollama at http://127.0.0.1:11434. The default model is q
 ### Local Image Generation
 
 Install and start [ComfyUI](https://www.comfy.org/download) at http://127.0.0.1:8188. Place a compatible Stable Diffusion checkpoint (.safetensors or .ckpt) in ComfyUI's `models/checkpoints` folder, then refresh the model list in Master-Pics. The Create page can run a built-in 512×512, single-image text-to-image workflow without importing workflow JSON. Actual speed and memory use depend on the installed checkpoint, ComfyUI, drivers and other running apps. Imported ComfyUI API workflows remain available for advanced use.
+### Universal Local Model Manager
+
+The Models page performs a read-only scan of ComfyUI's live `/object_info` loader choices and common local model folders. It groups discovered files by role, including checkpoints, LoRAs, diffusion models, text encoders, VAEs, ControlNet, upscalers, CLIP Vision, IP-Adapter and style models. Newer or third-party loader nodes are inspected for model dropdowns and shown under the closest detected category or Other.
+
+ComfyUI remains the execution adapter: a model file alone does not guarantee that a generation workflow can load it. Model families may require matching text encoders, VAEs, custom nodes and a family-specific graph. The Models page does not download, move, rename or delete weights. To use a model family that is not handled by the built-in checkpoint workflow, open Create → Advanced workflow → Import JSON and choose a **ComfyUI API-format** workflow. The workflow must include `__PROMPT__` in its positive text input; `__NEGATIVE_PROMPT__` is optional. Export the API-format workflow from ComfyUI, not the regular UI workflow format.
+
+Set `COMFYUI_MODELS_ROOT` to the ComfyUI `models` directory if your installation is not in the default location. Alternatively, set `COMFYUI_HOME` to the ComfyUI root, or `COMFYUI_MODELS_DIR` to its checkpoints directory. Restart the local service after changing environment variables, then use Models → Scan again.
 
 ## Current image generation foundation
 
