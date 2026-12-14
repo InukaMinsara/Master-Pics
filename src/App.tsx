@@ -121,7 +121,15 @@ export default function App() {
       setLlm(l);
       setProjects(p.projects);
       setModels(m.models);
-      setSelectedCheckpoint((current) => current || String(m.models[0]?.name || ""));
+      setSelectedCheckpoint((current) => {
+        if (current && m.models.some((model) => String(model.name || "") === current)) return current;
+        const preferred = m.models.find((model) => {
+          const name = String(model.name || "").toLowerCase();
+          return name.includes("realistic_vision_v5.1_hyper_pruned")
+            || name.includes("realisticvisionv60b1_v51hypervae");
+        });
+        return String(preferred?.name || m.models[0]?.name || "");
+      });
       setStorage(s);
     } catch (e) {
       setError(e instanceof Error ? e.message : "The local service is not responding.");
