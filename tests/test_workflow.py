@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import backend.app.main as main
-from backend.app.main import flatten_output_images, replace_placeholders, validate_prompt_id
+from backend.app.main import build_basic_workflow, flatten_output_images, replace_placeholders, validate_prompt_id
 
 
 def test_replaces_prompt_placeholders_recursively():
@@ -58,6 +58,7 @@ def configure_test_storage(tmp_path, monkeypatch):
 
 def test_local_conversation_messages_persist(tmp_path, monkeypatch):
     configure_test_storage(tmp_path, monkeypatch)
+    monkeypatch.setattr(main, "OLLAMA_URL", "http://127.0.0.1:1")
     with TestClient(main.app) as client:
         created = client.post("/api/conversations", json={"title": "New conversation"})
         assert created.status_code == 200
@@ -69,7 +70,8 @@ def test_local_conversation_messages_persist(tmp_path, monkeypatch):
         )
         assert saved.status_code == 200
         assert saved.json()["message"]["content"] == "Make the lighting warmer"
-        assert saved.json()["execution"]["state"] == "not_configured"
+        assert saved.json()["execution"]["state"] == "unavailable"
+        assert saved.json()["assistant_message"] is None
 
         reopened = client.get(f"/api/conversations/{conversation_id}")
         assert reopened.status_code == 200
@@ -101,3 +103,21 @@ def test_local_conversation_can_store_image_attachment(tmp_path, monkeypatch):
         message = saved.json()["message"]
         assert message["asset_id"] == asset_id
         assert message["asset_url"] == f"/api/assets/{asset_id}/file"
+
+
+
+def test_basic_workflow_uses_selected_checkpoint_and_placeholders():
+    workflow = build_basic_workflow(
+        checkpoint="realisticVision.safetensors",
+        prompt="__PROMPT__",
+        negative_prompt="__NEGATIVE_PROMPT__",
+        width=512,
+        height=512,
+        seed=12345,
+    )
+    assert workflow["1"]["inputs"]["ckpt_name"] == "realisticVision.safetensors"
+    assert workflow["2"]["inputs"]["text"] == "__PROMPT__"
+    assert workflow["3"]["inputs"]["text"] == "__NEGATIVE_PROMPT__"
+    assert workflow["4"]["inputs"]["width"] == 512
+    assert workflow["5"]["inputs"]["seed"] == 12345
+    assert workflow["7"]["class_type"] == "SaveImage"
