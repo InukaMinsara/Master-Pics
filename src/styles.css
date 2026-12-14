@@ -555,3 +555,8 @@ input,textarea{color:var(--text)}
   .create-inspector{position:static}
 }
 
+
+.model-picker{width:100%;min-height:34px;padding:0 10px;border:1px solid #3a3e4b;border-radius:8px;background:#171a23;color:#e8e9f1;font:inherit;font-size:9px;outline:none}
+.model-picker:focus{border-color:#8c7ad2;box-shadow:0 0 0 2px #8c7ad222}
+.model-picker option{background:#171a23;color:#e8e9f1}
+.inspector-engine>small{display:block;margin-top:6px;color:#a99be0;font-size:8px;overflow-wrap:anywhere}
