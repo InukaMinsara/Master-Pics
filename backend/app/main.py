@@ -376,33 +376,108 @@ async def generate(request: GenerateRequest) -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=f"ComfyUI is unavailable: {error}") from error
 
 
-@app.get("/api/models")
-async def list_models() -> dict[str, list[dict[str, Any]]]:
-    models: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for name in await fetch_comfy_checkpoint_names():
-        seen.add(name.lower())
-        models.append({"name": name, "path": None, "size_bytes": None, "source": "ComfyUI"})
-    folders: list[Path] = []
-    if os.environ.get("COMFYUI_MODELS_DIR"):
-        folders.append(Path(os.environ["COMFYUI_MODELS_DIR"]).expanduser())
-    if os.environ.get("COMFYUI_HOME"):
-        folders.append(Path(os.environ["COMFYUI_HOME"]) / "models" / "checkpoints")
-    folders.append(Path.home() / "ComfyUI" / "models" / "checkpoints")
-    for folder in folders:
-        if not folder.is_dir():
-            continue
-        try:
-            for path in folder.iterdir():
-                if path.is_file() and path.suffix.lower() in {".safetensors", ".ckpt"}:
-                    key = path.name.lower()
-                    if key not in seen:
-                        seen.add(key)
-                        models.append({"name": path.name, "path": str(path.resolve()), "size_bytes": path.stat().st_size, "source": "filesystem"})
-        except OSError:
-            continue
-    return {"models": models}
+def _loader_choices(info: dict[str, Any], node_name: str, input_name: str) -> list[str]:
+    node = info.get(node_name, {})
+    required = node.get("input", {}).get("required", {})
+    optional = node.get("input", {}).get("optional", {})
+    value = required.get(input_name, optional.get(input_name, []))
+    choices = value[0] if isinstance(value, list) and value else []
+    return [str(item) for item in choices if isinstance(item, str)] if isinstance(choices, list) else []
 
+
+@app.get("/api/models")
+async def list_models() -> dict[str, Any]:
+    """Return a read-only inventory of model files and model loaders exposed by ComfyUI."""
+    category_nodes: dict[str, list[tuple[str, str]]] = {
+        "Checkpoint": [("CheckpointLoaderSimple", "ckpt_name")],
+        "LoRA": [("LoraLoader", "lora_name")],
+        "VAE": [("VAELoader", "vae_name")],
+        "Diffusion model": [("UNETLoader", "unet_name")],
+        "Text encoder": [("CLIPLoader", "clip_name"), ("DualCLIPLoader", "clip_name1"), ("DualCLIPLoader", "clip_name2")],
+        "ControlNet": [("ControlNetLoader", "control_net_name")],
+        "Upscaler": [("UpscaleModelLoader", "model_name")],
+    }
+    category_dirs = {
+        "Checkpoint": "checkpoints",
+        "LoRA": "loras",
+        "VAE": "vae",
+        "Diffusion model": "diffusion_models",
+        "Text encoder": "text_encoders",
+        "ControlNet": "controlnet",
+        "Upscaler": "upscale_models",
+    }
+    extensions = {".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf"}
+    categories: dict[str, list[dict[str, Any]]] = {name: [] for name in category_nodes}
+    engine_nodes: list[str] = []
+    engine_available = False
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            response = await client.get(f"{COMFY_URL}/object_info")
+            response.raise_for_status()
+            object_info = response.json()
+        engine_available = True
+        for category, loaders in category_nodes.items():
+            seen: set[str] = set()
+            for node_name, input_name in loaders:
+                if node_name in object_info and node_name not in engine_nodes:
+                    engine_nodes.append(node_name)
+                for name in _loader_choices(object_info, node_name, input_name):
+                    if name.lower() not in seen:
+                        seen.add(name.lower())
+                        categories[category].append({
+                            "name": name, "category": category, "source": "ComfyUI",
+                            "path": None, "size_bytes": None, "available_in_loader": True,
+                        })
+    except (httpx.HTTPError, ValueError, AttributeError):
+        pass
+
+    model_roots: list[Path] = []
+    configured_root = os.environ.get("COMFYUI_MODELS_ROOT")
+    if configured_root:
+        model_roots.append(Path(configured_root).expanduser())
+    comfy_home = os.environ.get("COMFYUI_HOME")
+    if comfy_home:
+        model_roots.append(Path(comfy_home).expanduser() / "models")
+    configured_checkpoints = os.environ.get("COMFYUI_MODELS_DIR")
+    if configured_checkpoints:
+        model_roots.append(Path(configured_checkpoints).expanduser().parent)
+    model_roots.append(Path.home() / "ComfyUI" / "models")
+
+    for category, folder_name in category_dirs.items():
+        seen = {str(item["name"]).lower() for item in categories[category]}
+        for root in model_roots:
+            folder = root if root.name.lower() == folder_name.lower() else root / folder_name
+            if not folder.is_dir():
+                continue
+            try:
+                for path in folder.iterdir():
+                    if not path.is_file() or path.suffix.lower() not in extensions:
+                        continue
+                    relative_name = str(path.relative_to(folder)).replace("\\", "/")
+                    if relative_name.lower() in seen:
+                        continue
+                    seen.add(relative_name.lower())
+                    try:
+                        size = path.stat().st_size
+                    except OSError:
+                        size = None
+                    categories[category].append({
+                        "name": relative_name, "category": category, "source": "filesystem",
+                        "path": str(path.resolve()), "size_bytes": size,
+                        "available_in_loader": False,
+                    })
+            except OSError:
+                continue
+
+    models = [item for category_items in categories.values() for item in category_items]
+    return {
+        "models": models,
+        "categories": categories,
+        "engine_available": engine_available,
+        "engine_nodes": engine_nodes,
+        "model_root_candidates": [str(path) for path in model_roots if path.exists()],
+        "note": "Inventory is read-only. Models not exposed by a loader may need a compatible workflow or custom nodes.",
+    }
 
 @app.get("/api/storage")
 def storage_info() -> dict[str, Any]:
