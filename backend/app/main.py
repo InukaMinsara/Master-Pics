@@ -396,6 +396,9 @@ async def list_models() -> dict[str, Any]:
         "Text encoder": [("CLIPLoader", "clip_name"), ("DualCLIPLoader", "clip_name1"), ("DualCLIPLoader", "clip_name2")],
         "ControlNet": [("ControlNetLoader", "control_net_name")],
         "Upscaler": [("UpscaleModelLoader", "model_name")],
+        "CLIP Vision": [("CLIPVisionLoader", "clip_name")],
+        "IP-Adapter": [("IPAdapterModelLoader", "ipadapter_file")],
+        "Style model": [("StyleModelLoader", "style_model_name")],
     }
     category_dirs = {
         "Checkpoint": "checkpoints",
@@ -405,9 +408,13 @@ async def list_models() -> dict[str, Any]:
         "Text encoder": "text_encoders",
         "ControlNet": "controlnet",
         "Upscaler": "upscale_models",
+        "CLIP Vision": "clip_vision",
+        "IP-Adapter": "ipadapter",
+        "Style model": "style_models",
+        "Other": "other",
     }
     extensions = {".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf"}
-    categories: dict[str, list[dict[str, Any]]] = {name: [] for name in category_nodes}
+    categories: dict[str, list[dict[str, Any]]] = {name: [] for name in [*category_nodes, "Other"]}
     engine_nodes: list[str] = []
     engine_available = False
     try:
@@ -417,17 +424,58 @@ async def list_models() -> dict[str, Any]:
             object_info = response.json()
         engine_available = True
         for category, loaders in category_nodes.items():
-            seen: set[str] = set()
             for node_name, input_name in loaders:
                 if node_name in object_info and node_name not in engine_nodes:
                     engine_nodes.append(node_name)
                 for name in _loader_choices(object_info, node_name, input_name):
-                    if name.lower() not in seen:
-                        seen.add(name.lower())
+                    if not any(str(item["name"]).lower() == name.lower() for item in categories[category]):
                         categories[category].append({
                             "name": name, "category": category, "source": "ComfyUI",
                             "path": None, "size_bytes": None, "available_in_loader": True,
                         })
+
+        # Discover extra model choices exposed by newer or third-party ComfyUI loader nodes.
+        for node_name, node_data in object_info.items():
+            if not isinstance(node_data, dict) or "loader" not in str(node_name).lower():
+                continue
+            if node_name not in engine_nodes:
+                engine_nodes.append(str(node_name))
+            inputs = node_data.get("input", {})
+            for section in ("required", "optional"):
+                values = inputs.get(section, {}) if isinstance(inputs, dict) else {}
+                if not isinstance(values, dict):
+                    continue
+                for input_name, spec in values.items():
+                    if not (str(input_name).lower().endswith(("_name", "_file")) and isinstance(spec, list) and spec):
+                        continue
+                    choices = spec[0]
+                    if not isinstance(choices, list):
+                        continue
+                    hint = (str(node_name) + " " + str(input_name)).lower()
+                    if "lora" in hint:
+                        category = "LoRA"
+                    elif "vae" in hint:
+                        category = "VAE"
+                    elif "checkpoint" in hint or "ckpt" in hint:
+                        category = "Checkpoint"
+                    elif "unet" in hint or "diffusion" in hint:
+                        category = "Diffusion model"
+                    elif "clip" in hint or "text_encoder" in hint:
+                        category = "Text encoder"
+                    elif "controlnet" in hint:
+                        category = "ControlNet"
+                    elif "upscale" in hint:
+                        category = "Upscaler"
+                    elif "ipadapter" in hint:
+                        category = "IP-Adapter"
+                    else:
+                        category = "Other"
+                    for name in choices:
+                        if isinstance(name, str) and not any(str(item["name"]).lower() == name.lower() for item in categories[category]):
+                            categories[category].append({
+                                "name": name, "category": category, "source": "ComfyUI",
+                                "path": None, "size_bytes": None, "available_in_loader": True,
+                            })
     except (httpx.HTTPError, ValueError, AttributeError):
         pass
 
@@ -450,7 +498,7 @@ async def list_models() -> dict[str, Any]:
             if not folder.is_dir():
                 continue
             try:
-                for path in folder.iterdir():
+                for path in folder.rglob("*"):
                     if not path.is_file() or path.suffix.lower() not in extensions:
                         continue
                     relative_name = str(path.relative_to(folder)).replace("\\", "/")
