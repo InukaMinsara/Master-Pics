@@ -17,8 +17,9 @@ The user should be able to:
 - React + TypeScript provides the interface.
 - FastAPI runs locally on 127.0.0.1:8765.
 - ComfyUI is the local image execution engine, normally at 127.0.0.1:8188.
-- A local language model adapter interprets conversational edit requests and turns them into validated edit intents / workflow parameters.
-- An optional local vision adapter can inspect an image and provide visual context to the chat orchestrator.
+- Ollama at 127.0.0.1:11434 provides the local chat and vision-language API.
+- ComfyUI at 127.0.0.1:8188 executes local image workflows and checkpoint models.
+- The current Ollama chat adapter carries recent conversation context and up to three recent image attachments; it helps plan edits but does not claim to perform pixel editing.
 - SQLite stores projects, conversations, messages, model metadata, and image revision relationships.
 - The filesystem stores uploaded source images, generated outputs, masks, and revision metadata.
 
