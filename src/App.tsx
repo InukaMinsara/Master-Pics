@@ -505,7 +505,7 @@ export default function App() {
   }
 
   function renderModels() {
-    const categories = ["Checkpoint", "LoRA", "Diffusion model", "Text encoder", "VAE", "ControlNet", "Upscaler"];
+    const categories = ["Checkpoint", "LoRA", "Diffusion model", "Text encoder", "VAE", "ControlNet", "Upscaler", "CLIP Vision", "IP-Adapter", "Style model", "Other"];
     return <div className="models-page">
       <section className="engine-overview"><div className="engine-orb"><Zap size={23}/></div><div><span className="tiny-label">LOCAL EXECUTION ENGINE</span><h2>{comfy?.available ? "ComfyUI connected" : "Connect your local engine"}</h2><p>{comfy?.available ? "ComfyUI is connected. Master-Pics reads its installed model lists and loader capabilities." : "Start your local ComfyUI server to scan model folders and available loader nodes. No cloud AI fallback is used."}</p></div><span className={"pill " + (comfy?.available ? "good" : "")}>{comfy?.available ? "ONLINE" : "OFFLINE"}</span></section>
       <div className="section-heading"><div><span className="tiny-label">HARDWARE PROFILE</span><b>This device</b></div><button className="text-link" onClick={() => void refreshSystem()}>Refresh diagnostics</button></div>
