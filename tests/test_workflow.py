@@ -120,8 +120,8 @@ def test_basic_workflow_uses_selected_checkpoint_and_placeholders():
     assert workflow["3"]["inputs"]["text"] == "__NEGATIVE_PROMPT__"
     assert workflow["4"]["inputs"]["width"] == 512
     assert workflow["5"]["inputs"]["seed"] == 12345
-    assert workflow["5"]["inputs"]["steps"] == 6
-    assert workflow["5"]["inputs"]["cfg"] == 1.8
-    assert workflow["5"]["inputs"]["sampler_name"] == "dpmpp_sde"
+    assert workflow["5"]["inputs"]["steps"] == 24
+    assert workflow["5"]["inputs"]["cfg"] == 6.5
+    assert workflow["5"]["inputs"]["sampler_name"] == "dpmpp_2m"
     assert workflow["5"]["inputs"]["scheduler"] == "karras"
     assert workflow["7"]["class_type"] == "SaveImage"
