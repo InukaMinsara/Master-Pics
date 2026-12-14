@@ -125,3 +125,39 @@ def test_basic_workflow_uses_selected_checkpoint_and_placeholders():
     assert workflow["5"]["inputs"]["sampler_name"] == "dpmpp_2m"
     assert workflow["5"]["inputs"]["scheduler"] == "karras"
     assert workflow["7"]["class_type"] == "SaveImage"
+
+
+
+def test_loader_choices_reads_comfyui_model_dropdowns():
+    info = {
+        "LoraLoader": {
+            "input": {
+                "required": {
+                    "lora_name": [["portrait/style.safetensors"], {"tooltip": "LoRA file"}]
+                }
+            }
+        }
+    }
+    assert main._loader_choices(info, "LoraLoader", "lora_name") == ["portrait/style.safetensors"]
+
+
+def test_model_catalog_scans_multiple_local_model_folders(tmp_path, monkeypatch):
+    model_root = tmp_path / "models"
+    checkpoint = model_root / "checkpoints" / "sample.safetensors"
+    lora = model_root / "loras" / "portrait" / "style.safetensors"
+    checkpoint.parent.mkdir(parents=True)
+    lora.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"checkpoint")
+    lora.write_bytes(b"lora")
+    monkeypatch.setattr(main, "COMFY_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("COMFYUI_MODELS_ROOT", str(model_root))
+    monkeypatch.delenv("COMFYUI_HOME", raising=False)
+    monkeypatch.delenv("COMFYUI_MODELS_DIR", raising=False)
+
+    with TestClient(main.app) as client:
+        response = client.get("/api/models")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert any(item["name"] == "sample.safetensors" for item in payload["categories"]["Checkpoint"])
+    assert any(item["name"] == "portrait/style.safetensors" for item in payload["categories"]["LoRA"])
