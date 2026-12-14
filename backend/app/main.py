@@ -329,7 +329,7 @@ def build_basic_workflow(checkpoint: str, prompt: str, negative_prompt: str, wid
         "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative_prompt, "clip": ["1", 1]}},
         "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
         "5": {"class_type": "KSampler", "inputs": {
-            "seed": seed, "steps": 6, "cfg": 1.8, "sampler_name": "dpmpp_sde",
+            "seed": seed, "steps": 24, "cfg": 6.5, "sampler_name": "dpmpp_2m",
             "scheduler": "karras", "denoise": 1.0, "model": ["1", 0],
             "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
         }},
