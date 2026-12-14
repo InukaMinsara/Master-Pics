@@ -41,3 +41,13 @@ export interface ChatMessage {
 export interface ChatConversationDetail {
   conversation: ChatConversation; messages: ChatMessage[];
 }
+
+
+export interface LLMStatus {
+  available: boolean;
+  base_url: string;
+  model: string;
+  model_installed: boolean;
+  models: string[];
+  error?: string;
+}
