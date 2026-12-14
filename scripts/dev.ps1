@@ -12,6 +12,14 @@ if (-not $env:CARGO_PROFILE_DEV_DEBUG) {
 }
 Write-Host "Rust build settings: jobs=$env:CARGO_BUILD_JOBS, dev debug info=$env:CARGO_PROFILE_DEV_DEBUG" -ForegroundColor Cyan
 
+if (-not $env:OLLAMA_URL) {
+    $env:OLLAMA_URL = "http://127.0.0.1:11434"
+}
+if (-not $env:OLLAMA_MODEL) {
+    $env:OLLAMA_MODEL = "qwen3.5:4b"
+}
+Write-Host "Local chat model: $env:OLLAMA_MODEL at $env:OLLAMA_URL" -ForegroundColor Cyan
+
 if (-not $env:LOCAL_AI_STUDIO_HOME) {
     if (Test-Path "D:\") {
         $env:LOCAL_AI_STUDIO_HOME = "D:\LocalAIImageStudio"
