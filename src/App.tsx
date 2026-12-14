@@ -21,24 +21,9 @@ type CreateMode = "Text to image" | "Image to image" | "Edit image";
 type SceneCard = { id: number; title: string; description: string; duration: string; color: string };
 
 const navGroups = [
-  { label: "CREATE", items: [
-    { id: "Studio" as Page, label: "AI Studio", icon: MessageCircle },
-    { id: "Create" as Page, label: "Create image", icon: WandSparkles },
-    { id: "Canvas" as Page, label: "Canvas editor", icon: Aperture },
-  ] },
   { label: "WORKSPACE", items: [
-    { id: "Scenes" as Page, label: "Scene board", icon: Film },
-    { id: "Projects" as Page, label: "Projects", icon: LayoutDashboard },
-    { id: "Library" as Page, label: "Asset library", icon: Images },
-  ] },
-  { label: "EXPLORE", items: [
-    { id: "Styles" as Page, label: "Styles & templates", icon: Palette },
-    { id: "Workflows" as Page, label: "Creative tools", icon: Workflow },
-  ] },
-  { label: "SYSTEM", items: [
-    { id: "Models" as Page, label: "Local models", icon: Layers3 },
-    { id: "History" as Page, label: "History", icon: Clock3 },
-    { id: "Settings" as Page, label: "Settings", icon: Settings },
+    { id: "Studio" as Page, label: "Chat", icon: MessageCircle },
+    { id: "Create" as Page, label: "Create", icon: WandSparkles },
   ] },
 ];
 
@@ -303,7 +288,7 @@ export default function App() {
 
   function openAsset(item: Record<string, unknown>) {
     setSelectedAsset(item);
-    setPage("Canvas");
+    setCreateMode("Edit image"); setPage("Create");
   }
 
   function addScene() {
@@ -318,7 +303,7 @@ export default function App() {
 
   const engineLabel = comfy?.available ? "LOCAL ENGINE READY" : "LOCAL ENGINE OFFLINE";
   const pageTitles: Record<Page, { eyebrow: string; title: string; detail: string }> = {
-    Studio: { eyebrow: "YOUR CREATIVE SPACE", title: "AI Studio", detail: "Turn ideas into images through a continuing conversation." },
+    Studio: { eyebrow: "YOUR CREATIVE SPACE", title: "Chat", detail: "Talk through an idea, attach images, and refine your creative direction." },
     Create: { eyebrow: "IMAGE GENERATION", title: "Create", detail: "Start from a prompt, a source image, or a visual reference." },
     Canvas: { eyebrow: "IMAGE WORKSPACE", title: "Canvas", detail: "Inspect your selected image and prepare precise local edits." },
     Scenes: { eyebrow: "VISUAL STORYTELLING", title: "Scene board", detail: "Arrange visual ideas and plan sequences in one project space." },
@@ -367,7 +352,7 @@ export default function App() {
         {chatNotice && <div className="chat-notice"><CloudOff size={14}/><span>{chatNotice}</span><button onClick={() => setChatNotice("")}><X size={13}/></button></div>}
         {chatAttachment && <div className="attached-file"><img src={api.assetUrl(chatAttachment.id)} alt="Pending reference"/><div><b>{chatAttachment.filename}</b><small>{formatBytes(chatAttachment.size_bytes)} · Ready to attach</small></div><button className="icon-btn" onClick={() => setChatAttachment(null)}><X size={14}/></button></div>}
         <div className="composer-wrap">
-          <div className="composer-tools"><span>CREATE WITH MASTER-PICS</span><div><button onClick={() => setPage("Create")}><ImagePlus size={13}/> Image</button><button onClick={() => setPage("Styles")}><Palette size={13}/> Style</button><button onClick={() => setPage("Canvas")}><Aperture size={13}/> Canvas</button></div></div>
+          <div className="composer-tools"><span>CREATE WITH MASTER-PICS</span><div><button onClick={() => setPage("Create")}><ImagePlus size={13}/> Image</button><button onClick={() => setPage("Create")}><Palette size={13}/> Style</button><button onClick={() => { setCreateMode("Edit image"); setPage("Create"); }}><Aperture size={13}/> Edit</button></div></div>
           <div className="chat-composer">
             <input ref={chatInputRef} type="file" hidden accept="image/png,image/jpeg,image/webp,image/bmp" onChange={(e) => void attachChatImage(e.target.files?.[0])}/>
             <button className="composer-icon" disabled={chatBusy} onClick={() => chatInputRef.current?.click()} title="Attach an image"><Paperclip size={17}/></button>
@@ -382,12 +367,12 @@ export default function App() {
         <div className="inspector-block"><div className="inspector-title"><span>Quick start</span><button className="text-link" onClick={() => setPage("Create")}>Open studio</button></div>
           <button className="quick-tool" onClick={() => { setCreateMode("Text to image"); setPage("Create"); }}><span className="tool-orb orb-purple"><ImageIcon size={15}/></span><div><b>Text to image</b><small>Start with a written idea</small></div><ChevronRight size={14}/></button>
           <button className="quick-tool" onClick={() => { setCreateMode("Image to image"); setPage("Create"); }}><span className="tool-orb orb-blue"><Images size={15}/></span><div><b>Image to image</b><small>Use your image as a reference</small></div><ChevronRight size={14}/></button>
-          <button className="quick-tool" onClick={() => setPage("Canvas")}><span className="tool-orb orb-coral"><Aperture size={15}/></span><div><b>Open canvas</b><small>Prepare a focused edit</small></div><ChevronRight size={14}/></button>
+          <button className="quick-tool" onClick={() => { setCreateMode("Edit image"); setPage("Create"); }}><span className="tool-orb orb-coral"><Aperture size={15}/></span><div><b>Edit an image</b><small>Open the image editing workflow</small></div><ChevronRight size={14}/></button>
         </div>
-        <div className="inspector-block"><div className="inspector-title"><span>Visual styles</span><button className="text-link" onClick={() => setPage("Styles")}>See all</button></div>
+        <div className="inspector-block"><div className="inspector-title"><span>Visual styles</span><button className="text-link" onClick={() => setPage("Create")}>Open Create</button></div>
           <div className="mini-style-grid">{stylePresets.slice(0,4).map((style) => <button key={style.name} className={"mini-style " + (selectedStyle === style.name ? "chosen" : "")} onClick={() => setSelectedStyle(style.name)}><i style={{ background: style.background }}/><span>{style.name}</span></button>)}</div>
         </div>
-        <div className="inspector-engine"><div><span className={"status-dot " + (comfy?.available ? "ready" : "")}/><b>Local image engine</b></div><p>{comfy?.available ? "ComfyUI responded on this device." : "Connect a local image workflow to enable generation and editing."}</p><button onClick={() => setPage("Models")}>View model setup <ArrowRight size={13}/></button></div>
+        <div className="inspector-engine"><div><span className={"status-dot " + (comfy?.available ? "ready" : "")}/><b>Local image engine</b></div><p>{comfy?.available ? "ComfyUI responded on this device." : "Connect a local image workflow to enable generation and editing."}</p><button onClick={() => setPage("Create")}>Open Create <ArrowRight size={13}/></button></div>
       </aside>}
     </div>;
   }
@@ -399,7 +384,7 @@ export default function App() {
         <div className="create-prompt-card">
           <div className="prompt-heading"><div><span className="tiny-label">YOUR PROMPT</span><b>{createMode === "Text to image" ? "Describe what you imagine" : createMode === "Image to image" ? "Describe how to transform your image" : "Describe the edit you want"}</b></div><button className="quiet-button" onClick={() => { setPrompt(""); setNegativePrompt(""); }}>Clear</button></div>
           <textarea className="big-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={5} placeholder={createMode === "Text to image" ? "A quiet modern house beside a lake at blue hour, cinematic architecture photography..." : createMode === "Image to image" ? "Keep the subject, change the environment to a warm sunset beach..." : "Make the light softer, remove distractions, and give the image a film look..."}/>
-          <div className="prompt-bottom"><div><button onClick={() => setPage("Styles")}><Palette size={14}/> {selectedStyle}</button><button onClick={() => setNegativePrompt((v) => v || "blurry, low quality, distorted details")}><SlidersHorizontal size={14}/> Negative prompt</button></div><span>{prompt.length}/12000</span></div>
+          <div className="prompt-bottom"><div><button onClick={() => setSelectedStyle((current) => { const index = stylePresets.findIndex((style) => style.name === current); return stylePresets[(index + 1) % stylePresets.length].name; })}><Palette size={14}/> {selectedStyle}</button><button onClick={() => setNegativePrompt((v) => v || "blurry, low quality, distorted details")}><SlidersHorizontal size={14}/> Negative prompt</button></div><span>{prompt.length}/12000</span></div>
           {negativePrompt && <textarea className="negative-prompt" value={negativePrompt} onChange={(e) => setNegativePrompt(e.target.value)} rows={2} placeholder="What should be avoided?"/>}
         </div>
         {createMode !== "Text to image" && <div className="reference-grid">
@@ -423,7 +408,7 @@ export default function App() {
       </section>
       <aside className="create-inspector">
         <div className="inspector-heading"><span className="tiny-label">GENERATION SETTINGS</span><b>Fine tune your output</b></div>
-        <div className="setting-group"><label>VISUAL STYLE</label><button className="select-card" onClick={() => setPage("Styles")}><span className="style-swatch" style={{background:stylePresets.find((s) => s.name === selectedStyle)?.background}}/><span><b>{selectedStyle}</b><small>Selected style direction</small></span><ChevronDown size={14}/></button></div>
+        <div className="setting-group"><label>VISUAL STYLE</label><button className="select-card" onClick={() => setSelectedStyle((current) => { const index = stylePresets.findIndex((style) => style.name === current); return stylePresets[(index + 1) % stylePresets.length].name; })}><span className="style-swatch" style={{background:stylePresets.find((s) => s.name === selectedStyle)?.background}}/><span><b>{selectedStyle}</b><small>Selected style direction</small></span><ChevronDown size={14}/></button></div>
         <div className="setting-group"><label>ASPECT RATIO</label><div className="ratio-grid">{["1:1","3:2","2:3","16:9","9:16"].map((ratio) => <button key={ratio} className={ratio === "1:1" ? "selected" : ""} onClick={() => notify(ratio + " aspect ratio will be available with the selected local workflow.")}><span className={"ratio-shape ratio-" + ratio.replace(":","-")}/>{ratio}</button>)}</div></div>
         <div className="setting-group"><label>OUTPUT QUALITY</label><div className="choice-row"><button className="selected" onClick={() => notify("Balanced preset selected.")}>Balanced</button><button onClick={() => notify("High quality preset selected.")}>High</button></div></div>
         <div className="setting-group"><label>OUTPUT COUNT</label><div className="choice-row"><button className="selected">1 image</button><button onClick={() => notify("Batch output will be enabled by a compatible workflow.")}>4 images</button></div></div>
@@ -440,7 +425,7 @@ export default function App() {
         <div className="canvas-stage">
           {chosenUrl ? <img src={chosenUrl} alt="Selected canvas asset"/> : <button className="canvas-upload-prompt" onClick={() => sourceInputRef.current?.click()}><div><ImagePlus size={25}/></div><b>Bring an image onto the canvas</b><span>Upload a source image or open one from your asset library.</span><small><Upload size={13}/> Choose image</small></button>}
         </div>
-        <div className="canvas-stage-footer"><span><span className="status-dot ready"/> LOCAL CANVAS</span><span>{sourceImage?.width || "—"} × {sourceImage?.height || "—"}</span><button onClick={() => setPage("Library")}>Open library <ArrowUpRight size={13}/></button></div>
+        <div className="canvas-stage-footer"><span><span className="status-dot ready"/> LOCAL CANVAS</span><span>{sourceImage?.width || "—"} × {sourceImage?.height || "—"}</span><button onClick={() => setCreateMode("Image to image"); setPage("Create")}>Open library <ArrowUpRight size={13}/></button></div>
       </section>
       {showInspector && <aside className="canvas-inspector">
         <div className="inspector-heading"><span className="tiny-label">EDIT WORKSPACE</span><b>Tools & layers</b></div>
@@ -455,10 +440,10 @@ export default function App() {
 
   function renderScenes() {
     return <div className="scenes-workspace">
-      <div className="scene-board-head"><div><span className="tiny-label">VISUAL SEQUENCE</span><b>Untitled scene board</b><small>Plan your story with frames, visual ingredients and shot ideas.</small></div><div><button className="secondary-action" onClick={() => setPage("Library")}><Images size={14}/> Add from library</button><button className="primary-action" onClick={addScene}><Plus size={14}/> Add scene</button></div></div>
+      <div className="scene-board-head"><div><span className="tiny-label">VISUAL SEQUENCE</span><b>Untitled scene board</b><small>Plan your story with frames, visual ingredients and shot ideas.</small></div><div><button className="secondary-action" onClick={() => setCreateMode("Image to image"); setPage("Create")}><Images size={14}/> Add from library</button><button className="primary-action" onClick={addScene}><Plus size={14}/> Add scene</button></div></div>
       <div className="scene-board-grid">{sceneCards.map((scene, index) => <article className="scene-card" key={scene.id}><div className={"scene-art " + scene.color}><span>SCENE {String(index + 1).padStart(2,"0")}</span><div className="scene-art-shape"/></div><div className="scene-card-content"><div><b>{scene.title}</b><button className="icon-btn" onClick={() => setSceneCards((items) => items.filter((item) => item.id !== scene.id))}><MoreHorizontal size={15}/></button></div><small>{scene.description}</small><footer><span><Timer size={12}/> {scene.duration}</span><span>Draft</span></footer></div></article>)}</div>
       <section className="timeline-panel"><div className="timeline-head"><div><b>Sequence timeline</b><small>Arrange the order of your visual ideas</small></div><span className="pill">STORYBOARD DRAFT</span></div><div className="timeline-track">{sceneCards.map((scene,index) => <div className={"timeline-clip " + scene.color} key={scene.id}><span>{String(index+1).padStart(2,"0")}</span><b>{scene.title}</b><small>{scene.duration}</small></div>)}<button className="timeline-add" onClick={addScene}><Plus size={16}/></button></div><div className="timeline-foot"><span>00:00</span><span>{String(sceneCards.length).padStart(2,"0")} scenes</span><span>00:{String(sceneCards.reduce((total,scene) => total + Number(scene.duration.replace("s","")),0)).padStart(2,"0")}</span></div></section>
-      <div className="workflow-banner"><div className="workflow-banner-icon"><Film size={19}/></div><div><b>Scene planning workspace</b><span>This board organizes ideas locally. Video generation and clip sequencing need a separate local video engine.</span></div><button onClick={() => setPage("Models")}>Engine setup <ArrowRight size={13}/></button></div>
+      <div className="workflow-banner"><div className="workflow-banner-icon"><Film size={19}/></div><div><b>Scene planning workspace</b><span>This board organizes ideas locally. Video generation and clip sequencing need a separate local video engine.</span></div><button onClick={() => setPage("Create")}>Engine setup <ArrowRight size={13}/></button></div>
     </div>;
   }
 
@@ -492,7 +477,7 @@ export default function App() {
       {name:"Inpaint & outpaint",description:"Edit a masked area or extend the canvas",icon:Aperture},
       {name:"Prompt assistant",description:"Refine the wording of a visual prompt",icon:MessageCircle},
     ];
-    return <div className="toolkit-grid">{tools.map((tool) => <button className="toolkit-card" key={tool.name} onClick={() => {setPage("Canvas"); setActiveTool(tool.name); notify(tool.name + " workspace selected. A compatible local model is required to execute it.");}}><div className="toolkit-icon"><tool.icon size={19}/></div><b>{tool.name}</b><span>{tool.description}</span><small>OPEN TOOL <ArrowUpRight size={12}/></small></button>)}</div>;
+    return <div className="toolkit-grid">{tools.map((tool) => <button className="toolkit-card" key={tool.name} onClick={() => {setCreateMode("Edit image"); setPage("Create"); setActiveTool(tool.name); notify(tool.name + " workspace selected. A compatible local model is required to execute it.");}}><div className="toolkit-icon"><tool.icon size={19}/></div><b>{tool.name}</b><span>{tool.description}</span><small>OPEN TOOL <ArrowUpRight size={12}/></small></button>)}</div>;
   }
 
   function renderModels() {
@@ -507,7 +492,7 @@ export default function App() {
   }
 
   function renderHistory() {
-    return <div className="history-page"><div className="section-heading"><div><span className="tiny-label">RECENT CONVERSATIONS</span><b>Pick up where you left off</b></div><button className="primary-action" onClick={() => void startNewChat()}><Plus size={14}/> New chat</button></div>{conversations.length ? <div className="history-list">{conversations.map((item) => <button className="history-row" key={item.id} onClick={() => void openChat(item.id)}><div className="history-icon"><MessageCircle size={17}/></div><div><b>{item.title}</b><small>{new Date(item.updated_at).toLocaleString()}</small></div><ArrowUpRight size={15}/></button>)}</div> : <EmptyArtwork title="No recent conversations" detail="Start in AI Studio to create your first local conversation."/>}<div className="section-heading history-assets-heading"><div><span className="tiny-label">RECENT IMAGES</span><b>Saved image activity</b></div><button className="text-link" onClick={() => setPage("Library")}>Open library</button></div><div className="history-assets">{galleryItems.slice(0,6).map((item) => <button key={String(item.id)} onClick={() => openAsset(item)}><img src={"http://127.0.0.1:8765" + String(item.url || "")} alt={String(item.filename || "Image")}/></button>)}</div></div>;
+    return <div className="history-page"><div className="section-heading"><div><span className="tiny-label">RECENT CONVERSATIONS</span><b>Pick up where you left off</b></div><button className="primary-action" onClick={() => void startNewChat()}><Plus size={14}/> New chat</button></div>{conversations.length ? <div className="history-list">{conversations.map((item) => <button className="history-row" key={item.id} onClick={() => void openChat(item.id)}><div className="history-icon"><MessageCircle size={17}/></div><div><b>{item.title}</b><small>{new Date(item.updated_at).toLocaleString()}</small></div><ArrowUpRight size={15}/></button>)}</div> : <EmptyArtwork title="No recent conversations" detail="Start in AI Studio to create your first local conversation."/>}<div className="section-heading history-assets-heading"><div><span className="tiny-label">RECENT IMAGES</span><b>Saved image activity</b></div><button className="text-link" onClick={() => setCreateMode("Image to image"); setPage("Create")}>Open library</button></div><div className="history-assets">{galleryItems.slice(0,6).map((item) => <button key={String(item.id)} onClick={() => openAsset(item)}><img src={"http://127.0.0.1:8765" + String(item.url || "")} alt={String(item.filename || "Image")}/></button>)}</div></div>;
   }
 
   function renderSettings() {
@@ -525,13 +510,13 @@ export default function App() {
   return <div className={"app-shell master-shell " + (sidebarCollapsed ? "sidebar-is-collapsed" : "")}>
     <aside className="main-sidebar">
       <div className="brand-lockup"><div className="brand-symbol"><Aperture size={20}/><i/></div>{!sidebarCollapsed && <div><b>MASTER<span>·</span>PICS</b><small>LOCAL CREATIVE STUDIO</small></div>}</div>
-      <button className="new-project-cta" onClick={() => void startNewChat()}><Plus size={15}/>{!sidebarCollapsed && "New creation"}</button>
+      <button className="new-project-cta" onClick={() => void startNewChat()}><Plus size={15}/>{!sidebarCollapsed && "New chat"}</button>
       <nav className="main-nav">{navGroups.map((group) => <div className="nav-section" key={group.label}><span>{!sidebarCollapsed && group.label}</span>{group.items.map((item) => { const Icon = item.icon; return <button key={item.id} title={sidebarCollapsed ? item.label : undefined} className={page === item.id ? "active" : ""} onClick={() => setPage(item.id)}><Icon size={17}/>{!sidebarCollapsed && <span>{item.label}</span>}{page === item.id && !sidebarCollapsed && <i/>}</button>;})}</div>)}</nav>
       {!sidebarCollapsed && <div className="sidebar-bottom-card"><div className="sidebar-card-icon"><ShieldCheck size={15}/></div><div><b>Private workspace</b><small>Local-first · On-device</small></div><span className="privacy-led"/></div>}
       <button className="collapse-sidebar" onClick={() => setSidebarCollapsed((v) => !v)} title="Collapse sidebar"><PanelLeftClose size={15}/>{!sidebarCollapsed && "Collapse sidebar"}</button>
     </aside>
     <main className="workspace-main">
-      <header className="topbar"><div className="breadcrumb"><span>Master-Pics</span><ChevronRight size={13}/><b>{activeNav?.label || page}</b></div><div className="topbar-actions"><span className="topbar-status"><i className={health ? "online" : ""}/>{health ? "LOCAL SERVICE READY" : "CONNECTING"}</span><button className="icon-btn" onClick={() => void refreshSystem()} title="Refresh status"><RefreshCw size={15}/></button><button className="topbar-help" onClick={() => setPage("Settings")}><CircleHelp size={15}/></button><div className="profile-chip"><span>MP</span></div></div></header>
+      <header className="topbar"><div className="breadcrumb"><span>Master-Pics</span><ChevronRight size={13}/><b>{activeNav?.label || page}</b></div><div className="topbar-actions"><span className="topbar-status"><i className={health ? "online" : ""}/>{health ? "LOCAL SERVICE READY" : "CONNECTING"}</span><button className="icon-btn" onClick={() => void refreshSystem()} title="Refresh status"><RefreshCw size={15}/></button><button className="topbar-help" onClick={() => setPage("Studio")} title="Open chat"><MessageCircle size={15}/></button><div className="profile-chip"><span>MP</span></div></div></header>
       <div className="workspace-content">
         <PageTitle eyebrow={title.eyebrow} title={title.title} detail={title.detail} action={page === "Studio" ? <button className="top-create-button" onClick={() => setPage("Create")}><WandSparkles size={14}/> Create image</button> : page === "Library" ? <span className="pill">LOCAL LIBRARY</span> : null}/>
         {error && <div className="service-error"><CloudOff size={16}/><span><b>Local service unavailable</b>{error}</span><button onClick={() => void refreshSystem()}>Retry</button></div>}
