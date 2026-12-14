@@ -2,7 +2,7 @@
 
 A local-first Windows desktop **conversational AI image editor**. The primary experience is chatting with a local AI to iteratively edit images, with image-to-image as a first-class workflow and text-to-image as an additional creation mode.
 
-**Current release stage: foundation / developer preview.** The repository contains a Tauri 2 + React desktop shell and a local Python service. It is not yet a complete production installer or a working Gemini-style image editor. The chat editor, image-to-image pipelines, local language-model adapter, and revision history are still being implemented.
+**Current release stage: foundation / developer preview.** The repository contains a Tauri 2 + React desktop shell and a local Python service. Local Ollama chat (including image understanding) and a built-in ComfyUI text-to-image workflow are connected when their local services and model files are installed. It is not yet a complete production installer or a full multi-turn image editor.
 
 ## Product priorities
 
@@ -19,12 +19,14 @@ See [Product requirements](docs/PRODUCT_REQUIREMENTS.md), [Architecture](docs/AR
 - Premium dark desktop workspace and navigation
 - Local backend health and machine diagnostics
 - NVIDIA driver / VRAM detection through nvidia-smi
-- ComfyUI local health check, API-format workflow submission, job polling and generated-image preview
+- ComfyUI local health check, installed-checkpoint discovery, built-in SD checkpoint workflow, API-format workflow submission, job polling and generated-image preview
+- Ollama local chat API with conversation context and attached-image understanding
+- Explicit local model status and checkpoint selection; no automatic model downloads
 - Prompt and negative-prompt placeholder replacement
 - SQLite local project creation
 - Local image upload with format and dimension validation
 - Persistent on-device chat conversations, text messages, and image attachments
-- Chat UI with conversation switching and explicit notice when the editing model is not configured
+- Chat UI with conversation switching, local assistant replies and a clear notice when the model is unavailable
 - Basic image dimensions, color mode, average RGB and brightness analysis
 - Unit tests for workflow placeholder parsing, output metadata and generation ID validation
 - Local disk and workspace usage overview
@@ -33,15 +35,15 @@ See [Product requirements](docs/PRODUCT_REQUIREMENTS.md), [Architecture](docs/AR
 
 ## Not yet implemented
 
-The local conversational UI and persisted message / image attachment history are implemented, but the actual local LLM response, multi-turn image edits, image-to-image execution UI and pipelines, local vision adapter, immutable image revision history, inpainting, outpainting, background tools, upscaling, and packaged Python sidecar are not yet implemented. Existing placeholder pages are not working AI features and do not simulate successful edits.
+The local assistant can discuss ideas and inspect attached images, but it does not yet execute pixel edits from Chat or return generated images into the conversation. Multi-turn image editing, image-to-image execution, inpainting, outpainting, background tools, upscaling, immutable image revision history, and the packaged Python sidecar are not yet implemented. The Create page currently runs a basic local text-to-image workflow with a compatible installed checkpoint.
 
 ## Planned local architecture
 
 - Tauri 2 desktop host
 - React + TypeScript + Vite
 - FastAPI local orchestration service
-- Local language model for conversational edit understanding
-- Optional local vision model for image understanding
+- Ollama local language / vision model for chat and image understanding
+- ComfyUI local diffusion checkpoints for image generation
 - ComfyUI local image execution engine
 - SQLite conversations, messages, projects, and image-revision metadata
 - Local filesystem for original images, masks, and edited outputs
@@ -59,9 +61,26 @@ Run in PowerShell from the repository directory:
 
 The first run installs development dependencies. No AI model weights are downloaded by these scripts.
 
+### Local Chat AI
+
+Install [Ollama for Windows](https://ollama.com/download/windows). To keep model files on D: rather than filling the Windows system drive, set the model directory before pulling a model:
+
+    New-Item -ItemType Directory -Force D:\LocalAIModels\Ollama
+    [Environment]::SetEnvironmentVariable("OLLAMA_MODELS", "D:\LocalAIModels\Ollama", "User")
+
+Completely exit and reopen Ollama so it reads the new environment variable, then run:
+
+    ollama pull qwen3.5:4b
+
+Master-Pics connects to Ollama at http://127.0.0.1:11434. The default model is qwen3.5:4b; set OLLAMA_MODEL to use another installed Ollama model. The selected model is unloaded after each reply to make VRAM available for image generation.
+
+### Local Image Generation
+
+Install and start [ComfyUI](https://www.comfy.org/download) at http://127.0.0.1:8188. Place a compatible Stable Diffusion checkpoint (.safetensors or .ckpt) in ComfyUI/models/checkpoints, then refresh the model list in Master-Pics. The Create page can run the built-in 512×512 text-to-image workflow without importing workflow JSON. Imported ComfyUI API workflows remain available for advanced use.
+
 ## Current image generation foundation
 
-The current Generate page can submit an imported ComfyUI API-format workflow. Install and start ComfyUI separately at 127.0.0.1:8188, create a workflow with a compatible locally installed checkpoint, and include __PROMPT__ in its positive text input and __NEGATIVE_PROMPT__ in its negative text input. This is a developer foundation, not the planned user-facing chat or image-to-image workflow.
+The Create page includes a basic built-in text-to-image graph for a compatible local checkpoint. Advanced users can still import a ComfyUI API-format workflow that contains __PROMPT__ and __NEGATIVE_PROMPT__ placeholders. Image-to-image and chat-triggered pixel editing are still separate upcoming integrations.
 
 ## Local storage and privacy
 
