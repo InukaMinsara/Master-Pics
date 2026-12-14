@@ -252,7 +252,7 @@ export default function App() {
       setConversations((items) => [result.conversation, ...items.filter((item) => item.id !== result.conversation.id)]);
       setChatDraft("");
       setChatAttachment(null);
-      setChatNotice(result.execution.detail);
+      setChatNotice(result.assistant_message ? "" : result.execution.detail);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Could not save your message.");
     } finally {
