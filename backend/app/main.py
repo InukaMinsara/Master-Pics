@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import json
 import os
 import platform
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -22,6 +24,8 @@ from pydantic import BaseModel, Field
 APP_NAME = "Local AI Image Studio"
 APP_VERSION = "0.1.0"
 COMFY_URL = os.environ.get("COMFYUI_URL", "http://127.0.0.1:8188").rstrip("/")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3.5:4b").strip()
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 ALLOWED_TYPES = {
     "image/png": ".png",
@@ -138,9 +142,13 @@ class ProjectCreate(BaseModel):
 
 
 class GenerateRequest(BaseModel):
-    workflow: dict[str, Any]
+    workflow: dict[str, Any] | None = None
     prompt: str = Field(min_length=1, max_length=12000)
     negative_prompt: str = Field(default="", max_length=12000)
+    checkpoint: str | None = Field(default=None, max_length=240)
+    width: int = Field(default=512, ge=256, le=768)
+    height: int = Field(default=512, ge=256, le=768)
+    seed: int | None = Field(default=None, ge=0, le=9007199254740991)
 
 class ConversationCreate(BaseModel):
     title: str = Field(default="New conversation", min_length=1, max_length=120)
@@ -203,6 +211,36 @@ def system_info() -> dict[str, Any]:
         "profile": "nvidia" if gpu else "cpu",
         "gpu_note": "NVIDIA driver detected; inference runtime compatibility is checked when an AI engine is configured." if gpu else "No NVIDIA GPU detected; CPU-safe mode is recommended.",
     }
+
+
+@app.get("/api/llm/status")
+async def llm_status() -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=4) as client:
+            response = await client.get(f"{OLLAMA_URL}/api/tags")
+            response.raise_for_status()
+            payload = response.json()
+        installed = [
+            str(item.get("name", ""))
+            for item in payload.get("models", [])
+            if isinstance(item, dict) and item.get("name")
+        ]
+        return {
+            "available": True,
+            "base_url": OLLAMA_URL,
+            "model": OLLAMA_MODEL,
+            "model_installed": OLLAMA_MODEL in installed,
+            "models": installed,
+        }
+    except (httpx.HTTPError, ValueError) as error:
+        return {
+            "available": False,
+            "base_url": OLLAMA_URL,
+            "model": OLLAMA_MODEL,
+            "model_installed": False,
+            "models": [],
+            "error": str(error),
+        }
 
 
 @app.get("/api/comfy/status")
@@ -269,17 +307,65 @@ def replace_placeholders(node: Any, prompt: str, negative: str) -> tuple[int, in
             negative_hits += n_hits
     return prompt_hits, negative_hits
 
+async def fetch_comfy_checkpoint_names() -> list[str]:
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            response = await client.get(f"{COMFY_URL}/object_info/CheckpointLoaderSimple")
+            response.raise_for_status()
+            payload = response.json()
+        node = payload.get("CheckpointLoaderSimple", {})
+        required = node.get("input", {}).get("required", {})
+        options = required.get("ckpt_name", [[]])
+        names = options[0] if isinstance(options, list) and options else []
+        return [str(name) for name in names if isinstance(name, str)]
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return []
+
+
+def build_basic_workflow(checkpoint: str, prompt: str, negative_prompt: str, width: int, height: int, seed: int) -> dict[str, Any]:
+    return {
+        "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint}},
+        "2": {"class_type": "CLIPTextEncode", "inputs": {"text": prompt, "clip": ["1", 1]}},
+        "3": {"class_type": "CLIPTextEncode", "inputs": {"text": negative_prompt, "clip": ["1", 1]}},
+        "4": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
+        "5": {"class_type": "KSampler", "inputs": {
+            "seed": seed, "steps": 24, "cfg": 6.5, "sampler_name": "dpmpp_2m",
+            "scheduler": "karras", "denoise": 1.0, "model": ["1", 0],
+            "positive": ["2", 0], "negative": ["3", 0], "latent_image": ["4", 0],
+        }},
+        "6": {"class_type": "VAEDecode", "inputs": {"samples": ["5", 0], "vae": ["1", 2]}},
+        "7": {"class_type": "SaveImage", "inputs": {"filename_prefix": "MasterPics", "images": ["6", 0]}},
+    }
+
+
 @app.post("/api/generate")
 async def generate(request: GenerateRequest) -> dict[str, Any]:
-    workflow = json.loads(json.dumps(request.workflow))
+    if request.workflow is not None:
+        workflow = json.loads(json.dumps(request.workflow))
+    else:
+        checkpoints = await fetch_comfy_checkpoint_names()
+        checkpoint = request.checkpoint or (checkpoints[0] if checkpoints else None)
+        if not checkpoints:
+            raise HTTPException(
+                status_code=503,
+                detail="ComfyUI did not report any installed checkpoint models. Add a compatible .safetensors checkpoint to its models/checkpoints folder and refresh the model list.",
+            )
+        if checkpoint not in checkpoints:
+            raise HTTPException(status_code=422, detail="The selected checkpoint is not currently available in ComfyUI. Refresh the model list and choose an installed model.")
+        seed = request.seed if request.seed is not None else secrets.randbelow(2**32)
+        workflow = build_basic_workflow(
+            checkpoint, request.prompt, request.negative_prompt,
+            request.width, request.height, seed,
+        )
+
     prompt_hits, _ = replace_placeholders(workflow, request.prompt, request.negative_prompt)
-    if prompt_hits == 0:
+    if prompt_hits == 0 and request.workflow is not None:
         raise HTTPException(
             status_code=422,
             detail="Workflow must contain __PROMPT__ in a text input. Add __NEGATIVE_PROMPT__ to the negative text input if needed.",
         )
     try:
-        async with httpx.AsyncClient(timeout=20) as client:
+        async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(f"{COMFY_URL}/prompt", json={"prompt": workflow})
             response.raise_for_status()
             return response.json()
@@ -291,25 +377,28 @@ async def generate(request: GenerateRequest) -> dict[str, Any]:
 
 
 @app.get("/api/models")
-def list_models() -> dict[str, list[dict[str, Any]]]:
+async def list_models() -> dict[str, list[dict[str, Any]]]:
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for name in await fetch_comfy_checkpoint_names():
+        seen.add(name.lower())
+        models.append({"name": name, "path": None, "size_bytes": None, "source": "ComfyUI"})
     folders: list[Path] = []
     if os.environ.get("COMFYUI_MODELS_DIR"):
         folders.append(Path(os.environ["COMFYUI_MODELS_DIR"]).expanduser())
     if os.environ.get("COMFYUI_HOME"):
         folders.append(Path(os.environ["COMFYUI_HOME"]) / "models" / "checkpoints")
     folders.append(Path.home() / "ComfyUI" / "models" / "checkpoints")
-    models: list[dict[str, Any]] = []
-    seen: set[str] = set()
     for folder in folders:
         if not folder.is_dir():
             continue
         try:
             for path in folder.iterdir():
                 if path.is_file() and path.suffix.lower() in {".safetensors", ".ckpt"}:
-                    key = str(path.resolve()).lower()
+                    key = path.name.lower()
                     if key not in seen:
                         seen.add(key)
-                        models.append({"name": path.name, "path": str(path.resolve()), "size_bytes": path.stat().st_size})
+                        models.append({"name": path.name, "path": str(path.resolve()), "size_bytes": path.stat().st_size, "source": "filesystem"})
         except OSError:
             continue
     return {"models": models}
@@ -488,7 +577,7 @@ def get_conversation(conversation_id: str) -> dict[str, Any]:
 
 
 @app.post("/api/conversations/{conversation_id}/messages")
-def add_conversation_message(
+async def add_conversation_message(
     conversation_id: str, request: MessageCreate
 ) -> dict[str, Any]:
     content = request.content.strip()
@@ -516,19 +605,119 @@ def add_conversation_message(
             "UPDATE conversations SET title = ?, updated_at = ? WHERE id = ?",
             (title, timestamp, conversation_id),
         )
-        row = connection.execute(
+        user_row = connection.execute(
             "SELECT * FROM messages WHERE id = ?", (message_id,)
         ).fetchone()
         updated = connection.execute(
             "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
         ).fetchone()
+
+    assistant_message = None
+    execution_detail = "Your message was saved locally. The configured local chat model is not available; no AI response was generated."
+    execution_state = "unavailable"
+    try:
+        with database() as connection:
+            history = connection.execute(
+                """
+                SELECT m.*, a.stored_name
+                FROM messages AS m
+                LEFT JOIN assets AS a ON a.id = m.asset_id
+                WHERE m.conversation_id = ?
+                ORDER BY m.created_at DESC, m.rowid DESC
+                LIMIT 12
+                """,
+                (conversation_id,),
+            ).fetchall()
+
+        ollama_messages: list[dict[str, Any]] = [{
+            "role": "system",
+            "content": (
+                "You are Master-Pics, a helpful local creative image assistant. "
+                "You can discuss ideas, inspect attached images, explain visual details, "
+                "and write clear image-generation or editing prompts. You cannot directly "
+                "change image pixels or generate an image in this chat endpoint. Never claim "
+                "that an image was edited, generated, saved, or changed. When the user asks "
+                "for an image edit, explain the edit briefly and provide a polished prompt "
+                "they can use in the Create workspace. Be honest when a feature is not yet "
+                "connected. Keep answers clear, friendly, and reasonably concise. "
+                "Do not identify yourself by the underlying model or provider."
+            ),
+        }]
+        image_count = 0
+        for row in reversed(history):
+            message_text = row["content"] or ("Please inspect the attached image." if row["stored_name"] else "")
+            item: dict[str, Any] = {"role": row["role"], "content": message_text}
+            if row["stored_name"] and image_count < 3:
+                image_path = UPLOAD_DIR / row["stored_name"]
+                if image_path.is_file():
+                    from io import BytesIO
+                    from PIL import Image
+                    with Image.open(image_path) as source:
+                        preview = source.convert("RGB")
+                        preview.thumbnail((1280, 1280))
+                        buffer = BytesIO()
+                        preview.save(buffer, format="JPEG", quality=82, optimize=True)
+                    item["images"] = [base64.b64encode(buffer.getvalue()).decode("ascii")]
+                    image_count += 1
+            ollama_messages.append(item)
+
+        async with httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=5.0)) as client:
+            response = await client.post(
+                f"{OLLAMA_URL}/api/chat",
+                json={
+                    "model": OLLAMA_MODEL,
+                    "messages": ollama_messages,
+                    "stream": False,
+                    "keep_alive": 0,
+                    "options": {"num_ctx": 4096, "num_predict": 512, "temperature": 0.55},
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+        assistant_content = str(payload.get("message", {}).get("content", "")).strip()
+        if not assistant_content:
+            raise ValueError("The local model returned an empty response.")
+
+        assistant_id = str(uuid.uuid4())
+        assistant_timestamp = now_iso()
+        with database() as connection:
+            connection.execute(
+                "INSERT INTO messages (id, conversation_id, role, content, asset_id, created_at) VALUES (?, ?, 'assistant', ?, NULL, ?)",
+                (assistant_id, conversation_id, assistant_content, assistant_timestamp),
+            )
+            connection.execute(
+                "UPDATE conversations SET updated_at = ? WHERE id = ?",
+                (assistant_timestamp, conversation_id),
+            )
+            assistant_row = connection.execute(
+                "SELECT * FROM messages WHERE id = ?", (assistant_id,)
+            ).fetchone()
+            updated = connection.execute(
+                "SELECT * FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+        assistant_message = message_record(assistant_row)
+        execution_state = "completed"
+        execution_detail = f"Local AI replied using {OLLAMA_MODEL}. Image generation and pixel editing still run through the separate local image engine."
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            execution_detail = (
+                f"Your message was saved locally, but model {OLLAMA_MODEL} is not installed. "
+                f"Run 'ollama pull {OLLAMA_MODEL}' in PowerShell to download it. No model was downloaded automatically."
+            )
+        else:
+            execution_detail = f"Your message was saved locally, but Ollama returned an error: {error.response.text[:300]}"
+    except httpx.ConnectError:
+        execution_detail = (
+            "Your message was saved locally, but Ollama is not running. Start Ollama for Windows and send the message again."
+        )
+    except (httpx.HTTPError, ValueError, OSError) as error:
+        execution_detail = f"Your message was saved locally, but the local model could not answer: {str(error)[:300]}"
+
     return {
         "conversation": conversation_record(updated),
-        "message": message_record(row),
-        "execution": {
-            "state": "not_configured",
-            "detail": "The local conversational editing model and image workflow are not configured yet. This message was saved locally; no image was edited.",
-        },
+        "message": message_record(user_row),
+        "assistant_message": assistant_message,
+        "execution": {"state": execution_state, "detail": execution_detail},
     }
 
 
