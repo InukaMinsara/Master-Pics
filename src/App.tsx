@@ -13,7 +13,7 @@ import {
 import { api } from "./api";
 import type {
   ChatConversation, ChatMessage, ComfyStatus, HardwareInfo, HealthInfo,
-  LocalAsset, LocalProject,
+  LocalAsset, LocalProject, LLMStatus,
 } from "./types";
 
 type Page = "Studio" | "Create" | "Canvas" | "Scenes" | "Projects" | "Library" | "Styles" | "Workflows" | "Models" | "History" | "Settings";
@@ -60,6 +60,8 @@ export default function App() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [comfy, setComfy] = useState<ComfyStatus | null>(null);
+  const [llm, setLlm] = useState<LLMStatus | null>(null);
+  const [selectedCheckpoint, setSelectedCheckpoint] = useState("");
   const [projects, setProjects] = useState<LocalProject[]>([]);
   const [models, setModels] = useState<Array<Record<string, unknown>>>([]);
   const [galleryItems, setGalleryItems] = useState<Array<Record<string, unknown>>>([]);
@@ -110,14 +112,16 @@ export default function App() {
   const refreshSystem = useCallback(async () => {
     setError("");
     try {
-      const [h, hw, c, p, m, s] = await Promise.all([
-        api.health(), api.hardware(), api.comfy(), api.projects(), api.models(), api.storage(),
+      const [h, hw, c, l, p, m, s] = await Promise.all([
+        api.health(), api.hardware(), api.comfy(), api.llmStatus(), api.projects(), api.models(), api.storage(),
       ]);
       setHealth(h);
       setHardware(hw);
       setComfy(c);
+      setLlm(l);
       setProjects(p.projects);
       setModels(m.models);
+      setSelectedCheckpoint((current) => current || String(m.models[0]?.name || ""));
       setStorage(s);
     } catch (e) {
       setError(e instanceof Error ? e.message : "The local service is not responding.");
@@ -213,7 +217,7 @@ export default function App() {
     const saved = await uploadAsset(file);
     if (saved) {
       setChatAttachment(saved);
-      setChatNotice("Reference image attached. Your request will be stored locally; image editing requires a configured local model.");
+      setChatNotice("Image attached. The local chat model can inspect it when you send your message.");
     }
     setChatBusy(false);
   }
@@ -241,7 +245,9 @@ export default function App() {
         setActiveConversation(conversation);
       }
       const result = await api.sendMessage(conversation.id, chatDraft, chatAttachment?.id || null);
-      setMessages((items) => [...items, result.message]);
+      setMessages((items) => result.assistant_message
+        ? [...items, result.message, result.assistant_message]
+        : [...items, result.message]);
       setActiveConversation(result.conversation);
       setConversations((items) => [result.conversation, ...items.filter((item) => item.id !== result.conversation.id)]);
       setChatDraft("");
@@ -271,10 +277,17 @@ export default function App() {
       return;
     }
     if (!comfy?.available) { notify("The local image engine is offline. Start ComfyUI to continue."); return; }
-    if (!workflowImported || !workflowJson) { notify("Import a ComfyUI API workflow in Advanced setup first."); return; }
+    const checkpoint = selectedCheckpoint || String(models[0]?.name || "");
+    if ((!workflowImported || !workflowJson) && !checkpoint) {
+      notify("No local image checkpoint was found. Add a compatible checkpoint to ComfyUI/models/checkpoints, then refresh the model list.");
+      return;
+    }
     try {
       setBusy(true);
-      const result = await api.generate(JSON.parse(workflowJson) as Record<string, unknown>, prompt, negativePrompt);
+      const workflow = workflowImported && workflowJson
+        ? JSON.parse(workflowJson) as Record<string, unknown>
+        : null;
+      const result = await api.generate(workflow, prompt, negativePrompt, checkpoint || undefined);
       setGenerationId(result.prompt_id);
       setGenerationState("queued");
       setGenerationImages([]);
@@ -301,7 +314,8 @@ export default function App() {
     }]);
   }
 
-  const engineLabel = comfy?.available ? "LOCAL ENGINE READY" : "LOCAL ENGINE OFFLINE";
+  const engineLabel = llm?.model_installed ? "LOCAL CHAT MODEL READY" : "LOCAL CHAT MODEL OFFLINE";
+  const imageEngineLabel = comfy?.available ? "LOCAL IMAGE ENGINE READY" : "LOCAL IMAGE ENGINE OFFLINE";
   const pageTitles: Record<Page, { eyebrow: string; title: string; detail: string }> = {
     Studio: { eyebrow: "YOUR CREATIVE SPACE", title: "Chat", detail: "Talk through an idea, attach images, and refine your creative direction." },
     Create: { eyebrow: "IMAGE GENERATION", title: "Create", detail: "Start from a prompt, a source image, or a visual reference." },
@@ -329,7 +343,7 @@ export default function App() {
         <div className="history-prompt"><Clock3 size={14}/><span>Chat history is stored locally</span></div>
       </aside>
       <section className="studio-chat">
-        <div className="studio-topline"><div><span className="live-dot"/><span>{engineLabel}</span><span className="topline-separator">·</span><span>Private session</span></div><div className="studio-top-actions"><button className="icon-btn" onClick={() => setShowInspector((v) => !v)} title="Toggle details"><PanelRightClose size={16}/></button><button className="icon-btn" onClick={() => void startNewChat()} title="New chat"><Plus size={16}/></button></div></div>
+        <div className="studio-topline"><div><span className={"live-dot " + (llm?.model_installed ? "ready" : "")}/><span>{engineLabel}</span><span className="topline-separator">·</span><span>Private session</span></div><div className="studio-top-actions"><button className="icon-btn" onClick={() => setShowInspector((v) => !v)} title="Toggle details"><PanelRightClose size={16}/></button><button className="icon-btn" onClick={() => void startNewChat()} title="New chat"><Plus size={16}/></button></div></div>
         <div className="conversation-body">
           {messages.length ? messages.map((message) => <article className={"message-row " + message.role} key={message.id}>
             <div className="message-avatar">{message.role === "user" ? "YOU" : <Sparkles size={15}/>}</div>
@@ -372,7 +386,8 @@ export default function App() {
         <div className="inspector-block"><div className="inspector-title"><span>Visual styles</span><button className="text-link" onClick={() => setPage("Create")}>Open Create</button></div>
           <div className="mini-style-grid">{stylePresets.slice(0,4).map((style) => <button key={style.name} className={"mini-style " + (selectedStyle === style.name ? "chosen" : "")} onClick={() => setSelectedStyle(style.name)}><i style={{ background: style.background }}/><span>{style.name}</span></button>)}</div>
         </div>
-        <div className="inspector-engine"><div><span className={"status-dot " + (comfy?.available ? "ready" : "")}/><b>Local image engine</b></div><p>{comfy?.available ? "ComfyUI responded on this device." : "Connect a local image workflow to enable generation and editing."}</p><button onClick={() => setPage("Create")}>Open Create <ArrowRight size={13}/></button></div>
+        <div className="inspector-engine"><div><span className={"status-dot " + (llm?.model_installed ? "ready" : "")}/><b>Local chat model</b></div><p>{llm?.model_installed ? "The local vision-language model is ready for chat and image understanding." : "Install Ollama and the selected local model to enable AI replies."}</p><small>{llm?.model || "qwen3.5:4b"}</small></div>
+        <div className="inspector-engine"><div><span className={"status-dot " + (comfy?.available ? "ready" : "")}/><b>Local image engine</b></div><p>{comfy?.available ? "ComfyUI responded on this device." : "Connect ComfyUI and install an image checkpoint to enable generation."}</p><button onClick={() => setPage("Create")}>Open Create <ArrowRight size={13}/></button></div>
       </aside>}
     </div>;
   }
@@ -398,16 +413,21 @@ export default function App() {
           </div>}
         </div>}
         {createMode !== "Text to image" && <div className="strength-card"><div className="strength-head"><div><b>Transformation strength</b><small>Control how much the source image can change.</small></div><strong>{Math.round(strength * 100)}%</strong></div><input type="range" min="0" max="100" value={Math.round(strength * 100)} onChange={(e) => setStrength(Number(e.target.value)/100)}/><div className="range-labels"><span>Preserve source</span><span>More creative freedom</span></div></div>}
-        <div className="create-footer"><span className="engine-status"><i className={comfy?.available ? "ready" : ""}/>{engineLabel}</span><button className="primary-action" disabled={!prompt.trim() || busy} onClick={() => void createTextImage()}><Sparkles size={16}/> {createMode === "Text to image" ? "Generate image" : "Apply edit"} <ArrowRight size={14}/></button></div>
+        <div className="create-footer"><span className="engine-status"><i className={comfy?.available ? "ready" : ""}/>{imageEngineLabel}</span><button className="primary-action" disabled={!prompt.trim() || busy} onClick={() => void createTextImage()}><Sparkles size={16}/> {createMode === "Text to image" ? "Generate image" : "Apply edit"} <ArrowRight size={14}/></button></div>
         {generationImages.length > 0 && <div className="generation-results"><div className="section-heading"><div><span className="tiny-label">LOCAL OUTPUT</span><b>Generated image</b></div><span className="pill good">COMPLETED</span></div><div className="generated-grid">{generationImages.map((url,index) => <img key={url + index} src={url} alt={"Generated result " + (index + 1)}/>)}</div></div>}
         {generationId && generationState !== "completed" && <div className="generation-progress"><RefreshCw size={14} className="spin"/> Local generation {generationState} · Job {generationId.slice(0,10)}</div>}
-        <div className="advanced-workflow"><div><b>Advanced workflow</b><small>{workflowName || "Optional ComfyUI API workflow JSON"}</small></div><input ref={workflowInputRef} hidden type="file" accept=".json,application/json" onChange={(e) => {
+        <div className="advanced-workflow"><div><b>Advanced workflow</b><small>{workflowName || "Optional override. The built-in workflow works with an installed checkpoint."}</small></div><input ref={workflowInputRef} hidden type="file" accept=".json,application/json" onChange={(e) => {
           const file = e.target.files?.[0]; if (!file) return;
           void file.text().then((text) => { try { JSON.parse(text); setWorkflowJson(text); setWorkflowImported(true); setWorkflowName(file.name); notify("Workflow file validated and selected."); } catch { notify("That file is not valid workflow JSON."); } });
         }}/><button className="quiet-button" onClick={() => workflowInputRef.current?.click()}><Upload size={13}/> Import JSON</button></div>
       </section>
       <aside className="create-inspector">
         <div className="inspector-heading"><span className="tiny-label">GENERATION SETTINGS</span><b>Fine tune your output</b></div>
+        <div className="setting-group"><label>LOCAL IMAGE MODEL</label>
+          {models.length > 0 ? <select className="model-picker" value={selectedCheckpoint || String(models[0]?.name || "")} onChange={(e) => setSelectedCheckpoint(e.target.value)}>
+            {models.map((model, index) => <option key={String(model.name || index)} value={String(model.name || "")}>{String(model.name || "Local checkpoint")}</option>)}
+          </select> : <div className="settings-note"><CloudOff size={14}/><span>No checkpoint detected. Add a compatible .safetensors model to ComfyUI/models/checkpoints and refresh.</span></div>}
+        </div>
         <div className="setting-group"><label>VISUAL STYLE</label><button className="select-card" onClick={() => setSelectedStyle((current) => { const index = stylePresets.findIndex((style) => style.name === current); return stylePresets[(index + 1) % stylePresets.length].name; })}><span className="style-swatch" style={{background:stylePresets.find((s) => s.name === selectedStyle)?.background}}/><span><b>{selectedStyle}</b><small>Selected style direction</small></span><ChevronDown size={14}/></button></div>
         <div className="setting-group"><label>ASPECT RATIO</label><div className="ratio-grid">{["1:1","3:2","2:3","16:9","9:16"].map((ratio) => <button key={ratio} className={ratio === "1:1" ? "selected" : ""} onClick={() => notify(ratio + " aspect ratio will be available with the selected local workflow.")}><span className={"ratio-shape ratio-" + ratio.replace(":","-")}/>{ratio}</button>)}</div></div>
         <div className="setting-group"><label>OUTPUT QUALITY</label><div className="choice-row"><button className="selected" onClick={() => notify("Balanced preset selected.")}>Balanced</button><button onClick={() => notify("High quality preset selected.")}>High</button></div></div>
