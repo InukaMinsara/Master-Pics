@@ -530,3 +530,28 @@ input,textarea{color:var(--text)}
   .library-toolbar .search-field{flex-basis:100%}
   .history-assets{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Focused two-workspace experience: Chat + Create */
+.main-nav{gap:10px;overflow:visible}
+.nav-section{gap:5px}
+.nav-section button{height:42px;padding:0 12px;border-radius:10px;font-size:10px}
+.nav-section button.active{background:linear-gradient(100deg,#302845,#202230);border-color:#49405f}
+.studio-layout{grid-template-columns:minmax(190px,230px) minmax(0,1fr) minmax(230px,270px);height:calc(100vh - 198px);min-height:620px;max-height:900px}
+.create-workspace{grid-template-columns:minmax(0,1fr) minmax(245px,280px);align-items:stretch}
+.create-inspector{position:sticky;top:74px}
+.create-prompt-card{padding:18px}
+.big-prompt{min-height:150px}
+.workspace-content{padding-left:clamp(16px,2.2vw,34px);padding-right:clamp(16px,2.2vw,34px)}
+@media(max-width:1080px){
+  .studio-layout{grid-template-columns:195px minmax(0,1fr);height:auto;min-height:660px}
+  .create-workspace{grid-template-columns:minmax(0,1fr) 235px}
+  .create-inspector{position:static}
+}
+@media(max-width:780px){
+  .studio-layout{grid-template-columns:1fr;min-height:0;height:auto}
+  .studio-conversations{max-height:180px}
+  .studio-chat{min-height:620px}
+  .create-workspace{grid-template-columns:1fr}
+  .create-inspector{position:static}
+}
+
